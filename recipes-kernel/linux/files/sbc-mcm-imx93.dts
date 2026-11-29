@@ -16,4 +16,13 @@
 / {
 	model = "LinHT";
 	compatible = "compulab,mcm-imx93", "fsl,imx93";
+
+	/* Fixed RTC numbering: rtc0 is the BBNSM of the i.MX93 (no backup
+	 * supply), rtc1 the battery-backed AB1805 on the SoM. The kernel sets
+	 * the system clock from rtc1 (CONFIG_RTC_HCTOSYS_DEVICE), and
+	 * linht-gnssd and rtc1-hctosys.service use /dev/rtc1. */
+	aliases {
+		rtc0 = &bbnsm_rtc;
+		rtc1 = &{/soc@0/bus@44000000/i2c@44340000/rtc@69};
+	};
 };
