@@ -3,6 +3,13 @@ SRC_URI += "file://sbc-mcm-imx93.dts"
 SRC_URI += "file://sbc-mcm-imx93.dtsi"
 SRC_URI += "file://custom_defconfig.cfg"
 
+# imx93_adc: load the calibration values even when the calibration fails
+# (reference noise on some modules), instead of failing the probe. Without
+# it, such a module has no iio:device0 and the volume knob does nothing.
+# Upstream 12c9b09e981a, 6.6.y backport 9e2c2d3e7209. Drop it with a kernel
+# that already has it.
+SRC_URI += "file://0001-iio-adc-imx93_adc-load-calibrated-values-even-calibration-failed.patch"
+
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/
