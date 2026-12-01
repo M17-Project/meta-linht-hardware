@@ -468,3 +468,19 @@
 
 };
 
+
+// PCA9451A PMIC on the SoM: no interrupt. The CompuLab device tree (the same
+// block as for the UCM-iMX93) gives it GPIO_IO24 with the pinctrl group
+// "pmicirq", but the MCM-iMX93 reference guide lists that pad as a free user
+// pin (module pin 99) and documents no PMIC interrupt, and the LinHT uses it
+// as LCD_PWM (TPM3_CH3). The pin conflict made the pca9450 driver fail to
+// probe, so Linux managed none of the PMIC regulators. Needs the pca9450
+// "Make IRQ optional" kernel patch.
+&lpi2c2 {
+    pmic@25 {
+        /delete-property/ interrupt-parent;
+        /delete-property/ interrupts;
+        /delete-property/ pinctrl-names;
+        /delete-property/ pinctrl-0;
+    };
+};

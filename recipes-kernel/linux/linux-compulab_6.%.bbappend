@@ -10,6 +10,12 @@ SRC_URI += "file://custom_defconfig.cfg"
 # that already has it.
 SRC_URI += "file://0001-iio-adc-imx93_adc-load-calibrated-values-even-calibration-failed.patch"
 
+# pca9450: probe without an IRQ. The PMIC on the MCM-iMX93 has no
+# interrupt on the module connector, and GPIO_IO24, which the CompuLab
+# device tree gives it, is LCD_PWM on the LinHT (see sbc-mcm-imx93.dtsi).
+# Upstream 83808c54064e. Drop it with a kernel that already has it.
+SRC_URI += "file://0002-regulator-pca9450-Make-IRQ-optional.patch"
+
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/
