@@ -15,6 +15,12 @@ SRC_URI += "file://linht-splash.cfg"
 SRC_URI += "file://linht-splash.png"
 SRC_URI += "file://png2rgb565.py"
 
+# DDR frequency scaling: a timing with three setpoints (3733, 1866 and
+# 625 MT/s) for the Kingston 2 GB LPDDR4X of the LinHT Rev C, so that
+# imx93-lpm can lower the DDR rate with the run mode. Other DRAM entries
+# keep the CompuLab timing with one setpoint.
+SRC_URI += "file://0003-compulab-imx93-three-DDR-setpoints-for-the-Kingston-LPDDR4X.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
