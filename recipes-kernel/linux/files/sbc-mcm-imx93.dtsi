@@ -484,3 +484,15 @@
         /delete-property/ pinctrl-0;
     };
 };
+
+// i.MX93 run modes: the A55 clock, VDD_SOC (BUCK1) and the DDR rate change
+// together, written to /sys/devices/platform/imx93-lpm/mode (0 = OD, 1 = ND,
+// 2 = LD, 3 = LD with 625 MT/s DDR). The BSP has no cpufreq OPP table for the
+// A55, so this is the only way to lower the clocks. Needs the PMIC driver
+// above and a DDR timing with at least two setpoints (U-Boot patch 0003),
+// otherwise the driver does not probe and the SoC stays in overdrive.
+&lpm {
+    soc-supply = <&buck1>;
+    ld-mode-enabled;
+    status = "okay";
+};

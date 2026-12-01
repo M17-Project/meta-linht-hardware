@@ -117,6 +117,8 @@ The [u-boot-compulab bbappend](recipes-bsp/u-boot/u-boot-compulab_%.bbappend) sh
 - Boot splash on the ST7735R SPI display (`CONFIG_LINHT_SPLASH`): a small driver initializes the panel over LPSPI6 like the Linux `st7735r` driver and draws [linht-splash.png](recipes-bsp/u-boot/files/linht-splash.png) (160x128, converted to RGB565 at build time by `png2rgb565.py`) before autoboot, then switches the backlight on. The panel reset is not wired to the SoM, so the image stays until psplash takes over the display.
   - The display runs from +3V3, which the ATtiny PMU enables 1000 ms after the SoM supply (PMU firmware in [LinHT-utils](https://github.com/M17-Project/LinHT-utils/tree/main/pmu)). The driver waits until `CONFIG_LINHT_SPLASH_MIN_BOOT_MS` (1150 ms) after power-on before talking to the panel. With the older 3000 ms PMU delay the panel is still unpowered at that point and the splash stays dark.
 
+- DDR timing with three setpoints (3733, 1866 and 625 MT/s) for the Kingston 2 GB LPDDR4X (SoM EEPROM ddr_info `0xff070018`), the DRAM of all LinHT Rev C units so far. TF-A then reports three DDR rates and imx93-lpm can switch run modes. The 3733 MT/s setpoint keeps the CompuLab values except the controller registers `0x4e300300` to `0x4e300308`, which take the NXP i.MX93 EVK values. With the CompuLab values the controller failed a few minutes after the change to 1866 MT/s. The 1866 and 625 MT/s setpoints are those of the NXP EVK. Other DRAM entries keep the single-setpoint timing. The SPL has about 1.2 kB left below `CONFIG_SPL_MAX_SIZE`.
+
 These are compiled-in defaults. A board with a saved U-Boot environment keeps its stored values until they are changed with `fw_setenv` or reset with `env default -a; saveenv` in U-Boot.
 
 ## Kernel configuration
@@ -168,6 +170,10 @@ The codec MCLK is described as a 12 MHz `fixed-clock` node. 12 MHz is in the TLV
 
 ### Disabled CompuLab defaults
 - **USDHC3**, **LPSPI1**, **LPUART5** and **LPI2C6** are disabled because their pins are reused by LinHT peripherals
+
+### Run modes
+- **imx93-lpm** is enabled with `soc-supply = <&buck1>` and `ld-mode-enabled`. The i.MX93 BSP has no cpufreq OPP table for the A55, so the A55 clock, VDD_SOC and the DDR rate change together with the run mode, written to `/sys/devices/platform/imx93-lpm/mode`: 0 = overdrive (1.7 GHz, 3733 MT/s), 1 = nominal (1866 MT/s), 2 = low drive (1866 MT/s), 3 = low drive with 625 MT/s. The kernel boots in mode 0. The driver probes only with the three-setpoint DDR timing of the U-Boot section and with the PMIC driver.
+- Tested at room temperature on three Rev C units: 30 min in mode 1, 20 min in mode 3 and 700 mode changes with memtester, no errors. USB input power from mode 0 to mode 3 dropped 12 to 14 %. If memory errors or unexplained resets show up in the field, revert the U-Boot patch 0003 and the `&lpm` node and report it.
 
 ## Integration instructions
 
