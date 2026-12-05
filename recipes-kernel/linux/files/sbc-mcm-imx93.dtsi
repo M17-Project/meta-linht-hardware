@@ -23,12 +23,14 @@
 			MX93_PAD_GPIO_IO11__LPSPI3_SCK		0x3fe
 		>;
 	};
+    /* LCD: weakest drive, slow slew. 0x3fe put a 500 kHz comb (8 MHz SCK,
+     * 16-bit words) into the receiver, 0x202 takes it down to the noise */
     pinctrl_spi1: lpspi6grp {
 		fsl,pins = <
-			MX93_PAD_GPIO_IO00__GPIO2_IO00		0x3fe
-			MX93_PAD_GPIO_IO01__LPSPI6_SIN		0x3fe
-			MX93_PAD_GPIO_IO02__LPSPI6_SOUT		0x3fe
-			MX93_PAD_GPIO_IO03__LPSPI6_SCK		0x3fe
+			MX93_PAD_GPIO_IO00__GPIO2_IO00		0x202
+			MX93_PAD_GPIO_IO01__LPSPI6_SIN		0x202
+			MX93_PAD_GPIO_IO02__LPSPI6_SOUT		0x202
+			MX93_PAD_GPIO_IO03__LPSPI6_SCK		0x202
 		>;
 	};
     // Add I2C3 pin configuration
