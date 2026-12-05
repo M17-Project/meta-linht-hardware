@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Vlastimil=20Slint=C3=A1k?= <slintak@uart.cz>
+Date: Fri, 4 Dec 2026 23:30:22 +0000
+Subject: [PATCH] imx93: let the M33 execute in the top 64 KiB of OCRAM below
+ BL31
+
+The TRDC table gives the Cortex-M33 (domain 2) read and write access to
+the whole OCRAM, but with GLBAC0 of MBC3 (0x6666), which has no execute
+right, so an M33 firmware that places code in the OCRAM ends in a bus
+fault (IBUSERR) at the first instruction. The TCMs and the FlexSPI are
+the only memories the M33 can execute from.
+
+Select GLBAC1 of MBC3 (0x7777, RWX) for blocks 20 to 23 of both MBC3
+memories of domain 2, that is 0x204d0000 to 0x204dffff, the 64 KiB
+directly below BL31 (0x204e0000). The A55 has secure-only access to
+these blocks, so Linux does not use them, and only the block words of
+the M33 change. The M33 could already write there, so it gains only
+the right to execute where it may write.
+---
+ plat/imx/imx93/trdc_config.h | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/plat/imx/imx93/trdc_config.h b/plat/imx/imx93/trdc_config.h
+index 6c8b8f8fa..1727ee528 100644
+--- a/plat/imx/imx93/trdc_config.h
++++ b/plat/imx/imx93/trdc_config.h
+@@ -156,6 +156,19 @@ struct trdc_mbc_config trdc_n_mbc[] = {
+ 	{ 2, 2, 1, MBC_BLK_ALL, 1, true }, /* MBC2 GIC for M33 DID2 */
+ 	{ 3, 2, 0, MBC_BLK_ALL, 0, true  }, /* MBC3 OCRAM for M33 DID2 */
+ 	{ 3, 2, 1, MBC_BLK_ALL, 0, true  }, /* MBC3 OCRAM for M33 DID2 */
++	/*
++	 * LinHT: the M33 may also execute in 0x204d0000-0x204dffff, the
++	 * 64 KiB of OCRAM below BL31 (blocks 20-23 of 16 KiB, GLBAC1 RWX).
++	 * The A55 has secure-only access there, so Linux does not use it.
++	 */
++	{ 3, 2, 0, 20, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 0, 21, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 0, 22, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 0, 23, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 1, 20, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 1, 21, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 1, 22, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
++	{ 3, 2, 1, 23, 1, true  }, /* MBC3 OCRAM RWX for M33 DID2 */
+ 
+ 	{ 0, 3, 0, MBC_BLK_ALL, 0, false }, /* MBC0 DDRCFG for A55 DID3 */
+ 	{ 0, 3, 1, MBC_BLK_ALL, 0, false }, /* MBC0 AIPS4 for A55 DID3 */
+-- 
+2.43.0
+
