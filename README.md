@@ -78,6 +78,9 @@ meta-linht-hardware/
 │   └── machine/
 │       └── mcm-imx93.conf                # Machine definition
 ├── recipes-bsp/
+│   ├── imx-atf/
+│   │   ├── imx-atf_%.bbappend            # TF-A: OCRAM window the M33 may execute
+│   │   └── files/
 │   └── u-boot/
 │       ├── u-boot-compulab_%.bbappend    # U-Boot boot order and delay
 │       └── files/
@@ -120,6 +123,10 @@ The [u-boot-compulab bbappend](recipes-bsp/u-boot/u-boot-compulab_%.bbappend) sh
 - DDR timing with three setpoints (3733, 1866 and 625 MT/s) for the Kingston 2 GB LPDDR4X (SoM EEPROM ddr_info `0xff070018`), the DRAM of all LinHT Rev C units so far. TF-A then reports three DDR rates and imx93-lpm can switch run modes. The 3733 MT/s setpoint keeps the CompuLab values except the controller registers `0x4e300300` to `0x4e300308`, which take the NXP i.MX93 EVK values. With the CompuLab values the controller failed a few minutes after the change to 1866 MT/s. The 1866 and 625 MT/s setpoints are those of the NXP EVK. Other DRAM entries keep the single-setpoint timing. The SPL has about 1.2 kB left below `CONFIG_SPL_MAX_SIZE`.
 
 These are compiled-in defaults. A board with a saved U-Boot environment keeps its stored values until they are changed with `fw_setenv` or reset with `env default -a; saveenv` in U-Boot.
+
+### TF-A
+
+The [imx-atf bbappend](recipes-bsp/imx-atf/imx-atf_%.bbappend) changes the TRDC table of TF-A (`plat/imx/imx93/trdc_config.h`) so that the Cortex-M33 may execute code in `0x204d0000` to `0x204dffff`, the 64 KiB of OCRAM directly below BL31. The stock table gives the M33 read and write access to the whole OCRAM with an access control without the execute right, so an M33 firmware could run code only from its TCMs and an instruction fetch from the OCRAM ended in a bus fault. The A55 has secure-only access to these blocks, so Linux does not use them, and the table of every other domain stays as it was.
 
 ## Kernel configuration
 
