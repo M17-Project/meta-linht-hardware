@@ -426,6 +426,14 @@
         status = "okay";
     };
 
+    // GNSS 1PPS on GPIO4_IO08 (pin 87, muxed by pinctrl_gnss above): /dev/pps0,
+    // the reference for the frequency calibration of the SX1255 crystal
+    gnss_pps: gnss-pps {
+        compatible = "pps-gpio";
+        gpios = <&gpio4 8 GPIO_ACTIVE_HIGH>;
+        status = "okay";
+    };
+
     // RF Control GPIO controller
     rf_control_gpio: rf-control-gpio {
         compatible = "regulator-fixed";
