@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OE3ANC <dev@oe3anc.at>
+Date: Sun, 6 Dec 2026 10:00:00 +0100
+Subject: [PATCH] spi: fsl_lpspi: write TCR once per transfer
+
+Transfers longer than the TX FIFO (8 entries on the i.MX93) timed out
+with "lpspi_xfer_single: RX Timeout!". The driver wrote a TCR command
+after each block of FIFO size. With the module enabled, TCR is a TX FIFO
+entry, and it was still in the FIFO when the next block filled it, so
+that block's last data word was dropped and the wait for its received
+word never ended. Transfers of up to one FIFO worked.
+
+Enable the module first, write TCR once per transfer and wait until the
+LPSPI has taken it, as the Linux driver does; the data blocks then have
+the whole FIFO.
+
+Signed-off-by: OE3ANC <dev@oe3anc.at>
+---
+--- a/drivers/spi/fsl_lpspi.c
++++ b/drivers/spi/fsl_lpspi.c
+@@ -237,11 +237,13 @@
+ 		nbytes -= (lpspi->wordlen / 8);
+ 	}
+ 
+-	reg_write(&regs->TCR, ((lpspi->mode & 0x3) << LPSPI_TCR_CPHA_SHIFT |
+-		  LPSPI_TCR_FRAMESZ(lpspi->wordlen - 1) |
+-		  LPSPI_TCR_PRESCALE(lpspi->prescale) |
+-		  LPSPI_TCR_PCS(1) | LPSPI_TCR_CONT(1) | LPSPI_TCR_CONTC(0)));
+-
++	/*
++	 * No TCR write here: the command for the whole transfer was written
++	 * once in fsl_lpspi_xfer_internal(). A TCR write takes a TX FIFO
++	 * entry; one written after each block was still in the FIFO when the
++	 * next block filled it, so the block's last data word was dropped and
++	 * the wait for its received word below timed out.
++	 */
+ 	ts = get_timer(0);
+ 	status = reg_read(&regs->SR);
+ 	/* Wait until the TC (Transfer completed) bit is set */
+@@ -300,6 +302,7 @@
+ 	u32 blk_size;
+ 	struct LPSPI_Type *regs;
+ 	u8 watermark = 0;
++	ulong ts;
+ 	struct udevice *dev;
+ 	struct dm_spi_slave_plat *slave_plat;
+ 
+@@ -329,18 +332,33 @@
+ 		watermark = lpspi->fifolen;
+ 	reg_write(&regs->FCR, watermark >> 1 | (watermark >> 1) << 16);
+ 
++	/*
++	 * Enable the module first, then write the command for the whole
++	 * transfer (as Linux does). With the module enabled TCR is a TX FIFO
++	 * entry: wait until the LPSPI has taken it, so that the data blocks
++	 * can use the whole FIFO.
++	 */
++	reg_write(&regs->CR, LPSPI_CR_MEN_MASK);
++
+ 	reg_write(&regs->TCR, ((lpspi->mode & 0x3) << LPSPI_TCR_CPHA_SHIFT |
+ 		  LPSPI_TCR_FRAMESZ(lpspi->wordlen - 1) |
+ 		  LPSPI_TCR_PRESCALE(lpspi->prescale) |
+ 		  LPSPI_TCR_PCS(slave_plat->cs) | LPSPI_TCR_CONT(1) |
+ 		  LPSPI_TCR_CONTC(0)));
+ 
+-	reg_write(&regs->CR, LPSPI_CR_MEN_MASK);
++	ts = get_timer(0);
++	while (reg_read(&regs->FSR) & LPSPI_FSR_TXCOUNT_MASK) {
++		if (get_timer(ts) > (CONFIG_SYS_HZ / 2)) {
++			dev_err(lpspi->dev, "fsl_lpspi: command not taken\n");
++			ret = -ETIMEDOUT;
++			break;
++		}
++	}
+ 
+ 	if (flags & SPI_XFER_BEGIN)
+ 		fsl_lpspi_cs_activate(lpspi);
+ 
+-	while (n_bytes > 0) {
++	while (!ret && n_bytes > 0) {
+ 		if (n_bytes < lpspi->fifolen * lpspi->wordlen / 8)
+ 			blk_size = n_bytes;
+ 		else

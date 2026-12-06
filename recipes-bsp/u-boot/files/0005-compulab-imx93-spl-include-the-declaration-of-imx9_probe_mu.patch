@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OE3ANC <dev@oe3anc.at>
+Date: Sun, 6 Dec 2026 10:00:00 +0100
+Subject: [PATCH] compulab: imx93: spl: include the declaration of
+ imx9_probe_mu()
+
+spl.c calls imx9_probe_mu() without its declaration in
+<asm/arch/mu.h>. GCC 14 makes implicit function declarations an error,
+so the SPL does not build with it.
+
+Signed-off-by: OE3ANC <dev@oe3anc.at>
+---
+diff --git a/board/compulab/plat/imx93/spl.c b/board/compulab/plat/imx93/spl.c
+index f884566767..7de2f22a4b 100644
+--- a/board/compulab/plat/imx93/spl.c
++++ b/board/compulab/plat/imx93/spl.c
+@@ -14,6 +14,7 @@
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+ #include <asm/arch/imx93_pins.h>
++#include <asm/arch/mu.h>
+ #include <asm/arch/clock.h>
+ #include <asm/arch/sys_proto.h>
+ #include <asm/mach-imx/boot_mode.h>

@@ -8,22 +8,89 @@ before autoboot. The panel setup matches the Linux st7735r driver
 (jd-t18003-t01, rotation 270). The panel reset is not wired to the SoM,
 so the image stays visible until Linux re-initializes the display.
 
-The display runs from +3V3, which the LinHT PMU enables 1000 ms after
-the SoM supply; the driver waits until CONFIG_LINHT_SPLASH_MIN_BOOT_MS
-after power-on before talking to the panel. The backlight (GPIO_IO24)
-is switched on only after the image is drawn.
+The display runs from +3V3, which the LinHT PMU enables after the SoM
+supply; the driver waits until CONFIG_LINHT_SPLASH_MIN_BOOT_MS after
+power-on before talking to the panel.
+
+The backlight is TPM3 channel 3 (GPIO_IO24, LCD_PWM), as in Linux. It
+goes on only after the image is drawn, as a running PWM with the 50 us
+period of Linux and the register values Linux's pwm-imx-tpm driver
+programs for full brightness (prescaler 1, MOD = CnV), so that Linux
+takes it over without stopping it (it refuses to change the prescaler of
+a running TPM). The PMIC node no longer claims GPIO_IO24 for an interrupt
+the LinHT doesn't have: probed after the splash, it would mux the pad
+back to GPIO.
+
+LPSPI6 is set to 8 MHz on the controller node: fsl_lpspi takes the bus
+speed from there when the bus is claimed (500 kHz without it). Transfers
+longer than 8 bytes need the fsl_lpspi TCR fix.
 
 Signed-off-by: OE3ANC <dev@oe3anc.at>
 ---
+diff --git a/arch/arm/dts/mcm-imx93-u-boot.dtsi b/arch/arm/dts/mcm-imx93-u-boot.dtsi
+index 6c334151..2a08c5dd 100644
+--- a/arch/arm/dts/mcm-imx93-u-boot.dtsi
++++ b/arch/arm/dts/mcm-imx93-u-boot.dtsi
+@@ -3,3 +3,48 @@
+ 
+ #include "imx93-u-boot.dtsi"
+ #include "cl-imx93-u-boot.dtsi"
++
++/* LinHT: ST7735R SPI display for the U-Boot boot splash */
++&iomuxc {
++	pinctrl_linht_lcd: linhtlcdgrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO00__GPIO2_IO00		0x3fe	/* LCD_CS */
++			MX93_PAD_GPIO_IO01__LPSPI6_SIN		0x3fe
++			MX93_PAD_GPIO_IO02__LPSPI6_SOUT		0x3fe	/* LCD_SDA */
++			MX93_PAD_GPIO_IO03__LPSPI6_SCK		0x3fe	/* LCD_CLK */
++			MX93_PAD_GPIO_IO19__GPIO2_IO19		0x31e	/* LCD_RS */
++			MX93_PAD_GPIO_IO24__TPM3_CH3		0x51e	/* LCD_PWM */
++		>;
++	};
++};
++
++/*
++ * On LinHT GPIO_IO24 drives the display backlight (TPM3 channel 3), and the
++ * PMIC has no interrupt line. Don't let the PMIC node claim the pad for one:
++ * probed after the splash, it would turn the backlight off. The pad's pull-down
++ * keeps the backlight off until the splash starts the PWM.
++ */
++&lpi2c2 {
++	pmic@25 {
++		/delete-property/ pinctrl-names;
++		/delete-property/ pinctrl-0;
++	};
++};
++
++&lpspi6 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_linht_lcd>;
++	cs-gpios = <&gpio2 0 GPIO_ACTIVE_LOW>;
++	/* fsl_lpspi takes the bus speed from here (default 500 kHz) */
++	spi-max-frequency = <8000000>;
++	status = "okay";
++
++	display@0 {
++		compatible = "linht,st7735r-splash";
++		reg = <0>;
++		spi-max-frequency = <8000000>;
++		dc-gpios = <&gpio2 19 GPIO_ACTIVE_HIGH>;
++		/* TPM3 channel 3, 50 us: as the Linux device tree's backlight */
++		pwms = <&tpm3 3 50000 0>;
++	};
++};
+diff --git a/board/compulab/mcm-imx93/Kconfig b/board/compulab/mcm-imx93/Kconfig
+index 9fef2a37..6c8d638a 100644
 --- a/board/compulab/mcm-imx93/Kconfig
 +++ b/board/compulab/mcm-imx93/Kconfig
-@@ -80,4 +80,22 @@
+@@ -80,4 +80,22 @@ config SPL_LOAD_IMX_CONTAINER
  config	IMX_CONTAINER_CFG
  	default "arch/arm/mach-imx/imx9/container.cfg"
  
 +config LINHT_SPLASH
 +	bool "LinHT boot splash on the ST7735R SPI display"
-+	depends on DM_SPI && DM_GPIO && EVENT
++	depends on DM_SPI && DM_GPIO && EVENT && CLK
 +	help
 +	  Initialize the LinHT ST7735R display over SPI and draw a boot
 +	  splash image before autoboot. The 160x128 RGB565 image is read
@@ -40,6 +107,8 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +	  milliseconds after power-on before initializing the panel.
 +
  endif
+diff --git a/board/compulab/mcm-imx93/Makefile b/board/compulab/mcm-imx93/Makefile
+index c31a54bd..004aa68a 100644
 --- a/board/compulab/mcm-imx93/Makefile
 +++ b/board/compulab/mcm-imx93/Makefile
 @@ -5,3 +5,6 @@
@@ -49,9 +118,12 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +ifndef CONFIG_SPL_BUILD
 +obj-$(CONFIG_LINHT_SPLASH) += linht_splash.o
 +endif
---- a/board/compulab/mcm-imx93/linht_splash.c
+diff --git a/board/compulab/mcm-imx93/linht_splash.c b/board/compulab/mcm-imx93/linht_splash.c
+new file mode 100644
+index 00000000..514a1792
+--- /dev/null
 +++ b/board/compulab/mcm-imx93/linht_splash.c
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,265 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * LinHT boot splash on the ST7735R SPI display
@@ -59,15 +131,25 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 + * Draws a 160x128 RGB565 image with the orientation and pixel format the
 + * Linux st7735r driver uses (rotation 270). The panel reset is not wired to
 + * the SoM, so the image stays on the display until Linux re-initializes the
-+ * panel when the first user (psplash) opens the framebuffer.
++ * panel.
++ *
++ * The backlight is TPM3 channel 3 (GPIO_IO24), as in Linux. It goes on only
++ * after the image is drawn, and stays on as a running PWM with the period and
++ * duty cycle Linux's pwm-imx-tpm driver programs for full brightness: Linux's
++ * pwm-backlight finds it enabled and keeps it on, so the splash stays visible
++ * while Linux boots. An enabled backlight at Linux's first display enable thus
++ * means that this code has set up the panel.
 + */
 +
 +#include <bootstage.h>
++#include <clk.h>
 +#include <dm.h>
 +#include <event.h>
 +#include <log.h>
 +#include <spi.h>
 +#include <asm/gpio.h>
++#include <asm/io.h>
++#include <linux/bitops.h>
 +#include <linux/delay.h>
 +
 +#include "linht_splash_img.h"
@@ -103,6 +185,17 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +
 +/* ST7735: wait 120 ms after reset or sleep out before the next command */
 +#define ST7735R_SLEEP_OUT_MS	120
++
++/* TPM registers, as Linux's pwm-imx-tpm driver uses them */
++#define TPM_SC			0x10
++#define TPM_CNT			0x14
++#define TPM_MOD			0x18
++#define TPM_CnSC(n)		(0x20 + (n) * 0x8)
++#define TPM_CnV(n)		(0x24 + (n) * 0x8)
++#define TPM_SC_CMOD_INC		BIT(3)	/* count every TPM clock, prescaler 1 */
++#define TPM_CnSC_MSB		BIT(5)	/* edge-aligned PWM */
++#define TPM_CnSC_ELS_NORMAL	BIT(3)	/* high-true: normal polarity */
++#define TPM_MOD_MAX		0xffff
 +
 +_Static_assert(sizeof(linht_splash_img) == LCD_WIDTH * LCD_HEIGHT * 2,
 +	       "splash image must be 160x128 RGB565");
@@ -140,8 +233,39 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +
 +struct linht_splash_priv {
 +	struct gpio_desc dc;
-+	struct gpio_desc backlight;
++	void __iomem *tpm;	/* backlight PWM ("pwms": TPM, channel, period) */
++	unsigned int tpm_channel;
++	u32 tpm_period_ns;
++	struct clk tpm_clk;
 +};
++
++/*
++ * Start the backlight PWM at full brightness with the register values Linux
++ * computes for the same period (prescaler 1 while the period fits in MOD), so
++ * that Linux takes it over without stopping the counter. Linux refuses to
++ * change the prescaler of a running TPM.
++ */
++static int linht_backlight_on(struct linht_splash_priv *priv)
++{
++	ulong rate = clk_get_rate(&priv->tpm_clk);
++	unsigned int n = priv->tpm_channel;
++	u64 count;
++
++	if (!rate || IS_ERR_VALUE(rate))
++		return -EINVAL;
++	count = ((u64)priv->tpm_period_ns * rate + 500000000) / 1000000000;
++	if (!count || count > TPM_MOD_MAX)
++		return -ERANGE;
++
++	writel(0, priv->tpm + TPM_SC);		/* counter stopped */
++	writel(0, priv->tpm + TPM_CNT);
++	writel(count, priv->tpm + TPM_MOD);
++	writel(TPM_CnSC_MSB | TPM_CnSC_ELS_NORMAL, priv->tpm + TPM_CnSC(n));
++	writel(count, priv->tpm + TPM_CnV(n));	/* duty cycle = period */
++	writel(TPM_SC_CMOD_INC, priv->tpm + TPM_SC);
++
++	return 0;
++}
 +
 +static int st7735r_write(struct udevice *dev, u8 cmd, const u8 *data,
 +			 size_t len)
@@ -195,14 +319,14 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +		return ret;
 +
 +	/* Backlight on only once the image is in place, no white flash */
-+	dm_gpio_set_value(&priv->backlight, 1);
-+
-+	return 0;
++	return linht_backlight_on(priv);
 +}
 +
 +static int linht_splash_probe(struct udevice *dev)
 +{
 +	struct linht_splash_priv *priv = dev_get_priv(dev);
++	struct ofnode_phandle_args args;
++	fdt_addr_t tpm;
 +	int ret;
 +
 +	ret = gpio_request_by_name(dev, "dc-gpios", 0, &priv->dc,
@@ -210,8 +334,21 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +	if (ret)
 +		return ret;
 +
-+	ret = gpio_request_by_name(dev, "backlight-gpios", 0, &priv->backlight,
-+				   GPIOD_IS_OUT);
++	ret = dev_read_phandle_with_args(dev, "pwms", "#pwm-cells", 0, 0, &args);
++	if (ret)
++		return ret;
++	if (args.args_count < 2)
++		return -EINVAL;
++	tpm = ofnode_get_addr(args.node);
++	if (tpm == FDT_ADDR_T_NONE)
++		return -EINVAL;
++	priv->tpm = (void __iomem *)tpm;
++	priv->tpm_channel = args.args[0];
++	priv->tpm_period_ns = args.args[1];
++	ret = clk_get_by_index_nodev(args.node, 0, &priv->tpm_clk);
++	if (ret)
++		return ret;
++	ret = clk_enable(&priv->tpm_clk);
 +	if (ret)
 +		return ret;
 +
@@ -252,49 +389,3 @@ Signed-off-by: OE3ANC <dev@oe3anc.at>
 +	return 0;
 +}
 +EVENT_SPY_SIMPLE(EVT_LAST_STAGE_INIT, linht_splash_show);
---- a/arch/arm/dts/mcm-imx93-u-boot.dtsi
-+++ b/arch/arm/dts/mcm-imx93-u-boot.dtsi
-@@ -3,3 +3,43 @@
- 
- #include "imx93-u-boot.dtsi"
- #include "cl-imx93-u-boot.dtsi"
-+
-+/* LinHT: ST7735R SPI display for the U-Boot boot splash */
-+&iomuxc {
-+	pinctrl_linht_lcd: linhtlcdgrp {
-+		fsl,pins = <
-+			MX93_PAD_GPIO_IO00__GPIO2_IO00		0x3fe	/* LCD_CS */
-+			MX93_PAD_GPIO_IO01__LPSPI6_SIN		0x3fe
-+			MX93_PAD_GPIO_IO02__LPSPI6_SOUT		0x3fe	/* LCD_SDA */
-+			MX93_PAD_GPIO_IO03__LPSPI6_SCK		0x3fe	/* LCD_CLK */
-+			MX93_PAD_GPIO_IO19__GPIO2_IO19		0x31e	/* LCD_RS */
-+			MX93_PAD_GPIO_IO24__GPIO2_IO24		0x51e	/* DISP_PWM */
-+		>;
-+	};
-+};
-+
-+/*
-+ * On LinHT GPIO_IO24 drives the display backlight. Use a pull-down instead
-+ * of the pull-up of the CompuLab PMIC IRQ setting, so the backlight stays
-+ * off until the splash image is drawn.
-+ */
-+&pinctrl_pmic {
-+	fsl,pins = <
-+		MX93_PAD_GPIO_IO24__GPIO2_IO24		0x51e
-+	>;
-+};
-+
-+&lpspi6 {
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&pinctrl_linht_lcd>;
-+	cs-gpios = <&gpio2 0 GPIO_ACTIVE_LOW>;
-+	status = "okay";
-+
-+	display@0 {
-+		compatible = "linht,st7735r-splash";
-+		reg = <0>;
-+		spi-max-frequency = <8000000>;
-+		dc-gpios = <&gpio2 19 GPIO_ACTIVE_HIGH>;
-+		backlight-gpios = <&gpio2 24 GPIO_ACTIVE_HIGH>;
-+	};
-+};

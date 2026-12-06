@@ -21,6 +21,14 @@ SRC_URI += "file://png2rgb565.py"
 # keep the CompuLab timing with one setpoint.
 SRC_URI += "file://0003-compulab-imx93-three-DDR-setpoints-for-the-Kingston-LPDDR4X.patch"
 
+# fsl_lpspi: write the TCR command once per transfer. The CompuLab driver
+# wrote one after each FIFO-sized block, which dropped a data word and made
+# every transfer over 8 bytes time out (the splash's gamma tables and image)
+SRC_URI += "file://0004-spi-fsl_lpspi-write-TCR-once-per-transfer.patch"
+
+# SPL: include the declaration of imx9_probe_mu(), an error with GCC 14
+SRC_URI += "file://0005-compulab-imx93-spl-include-the-declaration-of-imx9_probe_mu.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
