@@ -16,6 +16,12 @@ SRC_URI += "file://0001-iio-adc-imx93_adc-load-calibrated-values-even-calibratio
 # Upstream 83808c54064e. Drop it with a kernel that already has it.
 SRC_URI += "file://0002-regulator-pca9450-Make-IRQ-optional.patch"
 
+# pwm-imx-tpm: read the period of a PWM that U-Boot left running (the
+# backlight after the boot splash) instead of reporting 0. Without it the
+# PWM core refuses every change to the backlight, so the display can be
+# neither dimmed nor switched off. Our own, not upstream yet.
+SRC_URI += "file://0003-pwm-imx-tpm-take-over-a-PWM-that-the-bootloader-left-running.patch"
+
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/

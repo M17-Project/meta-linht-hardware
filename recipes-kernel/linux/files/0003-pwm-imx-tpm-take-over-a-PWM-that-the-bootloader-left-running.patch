@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Sun, 6 Dec 2026 15:54:41 +0200
+Subject: [PATCH] pwm: imx-tpm: take over a PWM that the bootloader left
+ running
+
+U-Boot on the LinHT starts the display backlight (TPM3 channel 3) for
+its boot splash and leaves it running, at full duty. This driver
+reported the period of such a channel as 0, because it only knew the
+period it had set itself (real_period), while it read the duty from
+CnV. A state of period 0 and duty 50002 ns is invalid to the PWM core,
+which then refused every change, even disabling, so the display could
+neither be dimmed nor switched off.
+
+get_state now reads the period from MOD and the prescaler while the
+driver has not set one yet. A channel that the bootloader left enabled
+also counts in enable_count, so that disabling it stops the counter
+instead of wrapping the count.
+
+Upstream-Status: Pending
+---
+ drivers/pwm/pwm-imx-tpm.c | 31 ++++++++++++++++++++++++++-----
+ 1 file changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/pwm/pwm-imx-tpm.c b/drivers/pwm/pwm-imx-tpm.c
+index a3a1342e2..c33b7d1b9 100644
+--- a/drivers/pwm/pwm-imx-tpm.c
++++ b/drivers/pwm/pwm-imx-tpm.c
+@@ -141,13 +141,23 @@ static int pwm_imx_tpm_get_state(struct pwm_chip *chip,
+ 	u32 rate, val, prescale;
+ 	u64 tmp;
+ 
+-	/* get period */
+-	state->period = tpm->real_period;
+-
+-	/* get duty cycle */
+ 	rate = clk_get_rate(tpm->clk);
+ 	val = readl(tpm->base + PWM_IMX_TPM_SC);
+ 	prescale = FIELD_GET(PWM_IMX_TPM_SC_PS, val);
++
++	/*
++	 * get period: the one this driver set, or else the one in the
++	 * hardware, for a PWM that the bootloader left running
++	 */
++	if (tpm->real_period) {
++		state->period = tpm->real_period;
++	} else {
++		tmp = readl(tpm->base + PWM_IMX_TPM_MOD);
++		tmp = (tmp << prescale) * NSEC_PER_SEC;
++		state->period = DIV_ROUND_CLOSEST_ULL(tmp, rate);
++	}
++
++	/* get duty cycle */
+ 	tmp = readl(tpm->base + PWM_IMX_TPM_CnV(pwm->hwpwm));
+ 	tmp = (tmp << prescale) * NSEC_PER_SEC;
+ 	state->duty_cycle = DIV_ROUND_CLOSEST_ULL(tmp, rate);
+@@ -340,7 +350,7 @@ static int pwm_imx_tpm_probe(struct platform_device *pdev)
+ {
+ 	struct device_node *np = pdev->dev.of_node;
+ 	struct imx_tpm_pwm_chip *tpm;
+-	int ret;
++	int ret, i;
+ 	u32 val;
+ 
+ 	tpm = devm_kzalloc(&pdev->dev, sizeof(*tpm), GFP_KERNEL);
+@@ -378,6 +388,17 @@ static int pwm_imx_tpm_probe(struct platform_device *pdev)
+ 		writel(0, tpm->base + PWM_IMX_TPM_GLOBAL);
+ 	}
+ 
++	/*
++	 * Channels the bootloader left running count as enabled, so that
++	 * disabling the last of them stops the counter.
++	 */
++	if (FIELD_GET(PWM_IMX_TPM_SC_CMOD, readl(tpm->base + PWM_IMX_TPM_SC))) {
++		for (i = 0; i < tpm->chip.npwm; i++)
++			if (FIELD_GET(PWM_IMX_TPM_CnSC_ELS,
++				      readl(tpm->base + PWM_IMX_TPM_CnSC(i))))
++				tpm->enable_count++;
++	}
++
+ 	mutex_init(&tpm->lock);
+ 
+ 	ret = pwmchip_add(&tpm->chip);
