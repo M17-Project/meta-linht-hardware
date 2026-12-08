@@ -25,4 +25,16 @@
 		rtc0 = &bbnsm_rtc;
 		rtc1 = &{/soc@0/bus@44000000/i2c@44340000/rtc@69};
 	};
+
+	/* 8 MiB of DDR shared by the Cortex-M33 and Linux, for M33 firmware
+	 * that exchanges more data with the A55 than the RPMsg buffers hold.
+	 * It follows ele-reserved, where the reserved memory of mcm-imx93.dtsi
+	 * ends. A driver on the A55 finds it by its compatible string. */
+	reserved-memory {
+		m33_shm: m33-shm@a4220000 {
+			compatible = "linht,m33-shm";
+			reg = <0 0xa4220000 0 0x800000>;
+			no-map;
+		};
+	};
 };
