@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Wed, 9 Dec 2026 17:48:33 +0200
+Subject: [PATCH] drm/tiny: st7735r: keep the bootloader's picture at the first
+ enable
+
+The LinHT U-Boot sets up the panel with the same commands as this driver
+and draws a boot splash. The first enable reset it (soft reset, display
+off), which showed a white panel for 0.77 s with the waits after it,
+until psplash drew. The panel reset line is not wired on the LinHT, so
+only the soft reset matters.
+
+With st7735r.bootloader_init=1 on the command line, which U-Boot adds
+only after it has drawn, the first enable skips the reset and its waits,
+enables the regulators as mipi_dbi_poweron_reset() would, sends the
+setup commands again (the same values, no visible change) and does not
+flush the framebuffer, which is still empty. The picture stays until the
+first client draws. Later enables reset as before.
+
+Upstream-Status: Inappropriate [LinHT specific]
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ drivers/gpu/drm/tiny/st7735r.c | 73 +++++++++++++++++++++++++++++-----
+ 1 file changed, 64 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/st7735r.c b/drivers/gpu/drm/tiny/st7735r.c
+index 477eb36fb..e31c7ea94 100644
+--- a/drivers/gpu/drm/tiny/st7735r.c
++++ b/drivers/gpu/drm/tiny/st7735r.c
+@@ -13,6 +13,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
+ #include <linux/property.h>
++#include <linux/regulator/consumer.h>
+ #include <linux/spi/spi.h>
+ #include <video/mipi_display.h>
+ 
+@@ -55,6 +56,44 @@ struct st7735r_priv {
+ 	const struct st7735r_cfg *cfg;
+ };
+ 
++/*
++ * The bootloader has set up the panel with the same commands and drawn a
++ * picture on it (the LinHT U-Boot splash puts this on the command line only
++ * after it has drawn). The first enable then keeps that picture: no reset,
++ * which would show a white panel until the panel is on again (0.77 s with
++ * the waits below), and no flush of the framebuffer, which is still empty.
++ * The picture stays until the first client draws. Later enables reset.
++ */
++static bool bootloader_init;
++module_param(bootloader_init, bool, 0444);
++MODULE_PARM_DESC(bootloader_init,
++		 "The bootloader has set up the panel: keep its picture at the first enable");
++
++/* mipi_dbi_poweron_reset() without the reset: the regulators only */
++static int st7735r_poweron_keep(struct mipi_dbi_dev *dbidev)
++{
++	struct device *dev = dbidev->drm.dev;
++	int ret;
++
++	if (dbidev->regulator) {
++		ret = regulator_enable(dbidev->regulator);
++		if (ret) {
++			DRM_DEV_ERROR(dev, "Failed to enable regulator (%d)\n", ret);
++			return ret;
++		}
++	}
++	if (dbidev->io_regulator) {
++		ret = regulator_enable(dbidev->io_regulator);
++		if (ret) {
++			DRM_DEV_ERROR(dev, "Failed to enable I/O regulator (%d)\n", ret);
++			if (dbidev->regulator)
++				regulator_disable(dbidev->regulator);
++			return ret;
++		}
++	}
++	return 0;
++}
++
+ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 				struct drm_crtc_state *crtc_state,
+ 				struct drm_plane_state *plane_state)
+@@ -63,6 +102,7 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 	struct st7735r_priv *priv = container_of(dbidev, struct st7735r_priv,
+ 						 dbidev);
+ 	struct mipi_dbi *dbi = &dbidev->dbi;
++	bool keep = bootloader_init;
+ 	int ret, idx;
+ 	u8 addr_mode;
+ 
+@@ -71,14 +111,22 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 
+ 	DRM_DEBUG_KMS("\n");
+ 
+-	ret = mipi_dbi_poweron_reset(dbidev);
+-	if (ret)
+-		goto out_exit;
+-
+-	msleep(150);
+-
+-	mipi_dbi_command(dbi, MIPI_DCS_EXIT_SLEEP_MODE);
+-	msleep(500);
++	bootloader_init = false; /* the first enable only */
++	if (keep) {
++		DRM_DEV_INFO(pipe->crtc.dev->dev, "keeping the bootloader's picture\n");
++		ret = st7735r_poweron_keep(dbidev);
++		if (ret)
++			goto out_exit;
++	} else {
++		ret = mipi_dbi_poweron_reset(dbidev);
++		if (ret)
++			goto out_exit;
++
++		msleep(150);
++
++		mipi_dbi_command(dbi, MIPI_DCS_EXIT_SLEEP_MODE);
++		msleep(500);
++	}
+ 
+ 	mipi_dbi_command(dbi, ST7735R_FRMCTR1, 0x01, 0x2c, 0x2d);
+ 	mipi_dbi_command(dbi, ST7735R_FRMCTR2, 0x01, 0x2c, 0x2d);
+@@ -121,10 +169,17 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 			 0x02, 0x10);
+ 	mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_ON);
+ 
+-	msleep(100);
++	if (!keep)
++		msleep(100);
+ 
+ 	mipi_dbi_command(dbi, MIPI_DCS_ENTER_NORMAL_MODE);
+ 
++	if (keep) {
++		/* the picture stays: no flush of the empty framebuffer */
++		backlight_enable(dbidev->backlight);
++		goto out_exit;
++	}
++
+ 	msleep(20);
+ 
+ 	mipi_dbi_enable_flush(dbidev, crtc_state, plane_state);

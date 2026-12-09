@@ -33,6 +33,10 @@ SRC_URI += "file://0005-compulab-imx93-spl-include-the-declaration-of-imx9_probe
 # font of linht-menu: the first "src:" of /usr/share/linht/settings.yaml
 SRC_URI += "file://0006-mcm-imx93-LinHT-splash-the-callsign-under-the-picture.patch"
 
+# After drawing, st7735r.bootloader_init=1 on the kernel command line (in
+# RAM only): Linux keeps the picture instead of a white reset (kernel 0004)
+SRC_URI += "file://0007-mcm-imx93-LinHT-splash-tell-Linux-to-keep-the-picture.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128

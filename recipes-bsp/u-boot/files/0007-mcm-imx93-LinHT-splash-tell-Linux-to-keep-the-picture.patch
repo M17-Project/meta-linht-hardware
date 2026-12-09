@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Wed, 9 Dec 2026 17:27:05 +0200
+Subject: [PATCH] mcm-imx93: LinHT splash: tell Linux to keep the picture
+
+After the splash has been drawn, append st7735r.bootloader_init=1 to
+boot_opt, which bsp_bootcmd adds to the kernel command line. The Linux
+st7735r driver then keeps the picture at its first enable instead of
+resetting the panel, which showed a white panel for about 0.8 s until
+psplash drew. Only set in RAM, never saved, and only when the splash was
+drawn: without it Linux resets the panel as before.
+
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ board/compulab/mcm-imx93/linht_splash.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/board/compulab/mcm-imx93/linht_splash.c b/board/compulab/mcm-imx93/linht_splash.c
+index 534f60e13b..d7b6bd66d5 100644
+--- a/board/compulab/mcm-imx93/linht_splash.c
++++ b/board/compulab/mcm-imx93/linht_splash.c
+@@ -378,6 +378,25 @@ U_BOOT_DRIVER(linht_splash) = {
+ 	.priv_auto	= sizeof(struct linht_splash_priv),
+ };
+ 
++/*
++ * Tell Linux that the panel is set up and shows the splash: its st7735r
++ * driver then keeps the picture at its first enable instead of resetting
++ * the panel (white until it is on again). bsp_bootcmd appends boot_opt to
++ * the kernel command line. Only in RAM, never saved.
++ */
++static void linht_splash_tell_linux(void)
++{
++	static const char opt[] = "st7735r.bootloader_init=1";
++	const char *old = env_get("boot_opt");
++	char buf[256];
++
++	if (old && strstr(old, opt))
++		return;
++	snprintf(buf, sizeof(buf), "%s%s%s", old ? old : "",
++		 old && *old ? " " : "", opt);
++	env_set("boot_opt", buf);
++}
++
+ static int linht_splash_show(void)
+ {
+ 	struct udevice *dev;
+@@ -387,6 +406,8 @@ static int linht_splash_show(void)
+ 					  DM_DRIVER_GET(linht_splash), &dev);
+ 	if (ret)
+ 		log_warning("LinHT splash: display not available (%d)\n", ret);
++	else
++		linht_splash_tell_linux();
+ 
+ 	/* Never stop the boot because of the splash */
+ 	return 0;

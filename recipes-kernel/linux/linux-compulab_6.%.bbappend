@@ -22,6 +22,11 @@ SRC_URI += "file://0002-regulator-pca9450-Make-IRQ-optional.patch"
 # neither dimmed nor switched off. Our own, not upstream yet.
 SRC_URI += "file://0003-pwm-imx-tpm-take-over-a-PWM-that-the-bootloader-left-running.patch"
 
+# st7735r: with st7735r.bootloader_init=1, which the U-Boot splash adds
+# after drawing (U-Boot 0007), the first enable keeps the splash instead of
+# a soft reset that showed a white panel until psplash drew. Our own.
+SRC_URI += "file://0004-drm-tiny-st7735r-keep-the-bootloader-s-picture-at-the-first-enable.patch"
+
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/
