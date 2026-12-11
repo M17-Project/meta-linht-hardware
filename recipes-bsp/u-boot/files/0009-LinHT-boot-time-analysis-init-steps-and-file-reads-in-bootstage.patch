@@ -13,10 +13,11 @@ is done.
 
 Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
 ---
- common/bootstage.c |  6 +++++-
- fs/fs.c            | 37 +++++++++++++++++++++++++++++++++++++
- lib/initcall.c     | 39 +++++++++++++++++++++++++++++++++++++++
- 3 files changed, 81 insertions(+), 1 deletion(-)
+ common/bootstage.c    |  6 +++++-
+ drivers/core/device.c | 29 +++++++++++++++++++++++++++++
+ fs/fs.c               | 37 +++++++++++++++++++++++++++++++++++++
+ lib/initcall.c        | 39 +++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 110 insertions(+), 1 deletion(-)
 
 diff --git a/common/bootstage.c b/common/bootstage.c
 index 0e6d80718f..1ac7e2e1bd 100644
@@ -35,6 +36,61 @@ index 0e6d80718f..1ac7e2e1bd 100644
  	for (rec = data->record, i = 0; i < data->rec_count;
  	     i++, rec++)
  		size += strlen(rec->name) + 1;
+diff --git a/drivers/core/device.c b/drivers/core/device.c
+index ebeb69e166..99dc1d0038 100644
+--- a/drivers/core/device.c
++++ b/drivers/core/device.c
+@@ -8,6 +8,7 @@
+  * Pavel Herrmann <morpheus.ibis@gmail.com>
+  */
+ 
++#include <bootstage.h>
+ #include <common.h>
+ #include <cpu_func.h>
+ #include <event.h>
+@@ -478,6 +479,27 @@ static int device_get_dma_constraints(struct udevice *dev)
+ 	return 0;
+ }
+ 
++#if defined(CONFIG_BOOTSTAGE) && !defined(CONFIG_SPL_BUILD)
++/*
++ * LinHT boot time analysis: a probe of 5 ms or more (the driver's own,
++ * without its parents) as "p NAME TTms". In .data: no BSS before the
++ * relocation.
++ */
++static char linht_probe_name[16][28] __section(".data");
++static int linht_probe_n __section(".data");
++
++static void linht_probe_time(struct udevice *dev, ulong us)
++{
++	char *nm;
++
++	if (us < 5000 || linht_probe_n >= 16)
++		return;
++	nm = linht_probe_name[linht_probe_n++];
++	snprintf(nm, 28, "p %.18s %lums", dev->name, us / 1000);
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, nm);
++}
++#endif
++
+ int device_probe(struct udevice *dev)
+ {
+ 	const struct driver *drv;
+@@ -581,7 +603,14 @@ int device_probe(struct udevice *dev)
+ 	}
+ 
+ 	if (drv->probe) {
++#if defined(CONFIG_BOOTSTAGE) && !defined(CONFIG_SPL_BUILD)
++		ulong t0 = timer_get_boot_us();
++
+ 		ret = drv->probe(dev);
++		linht_probe_time(dev, timer_get_boot_us() - t0);
++#else
++		ret = drv->probe(dev);
++#endif
+ 		if (ret)
+ 			goto fail;
+ 	}
 diff --git a/fs/fs.c b/fs/fs.c
 index acf465bdd8..f96cc5109c 100644
 --- a/fs/fs.c
