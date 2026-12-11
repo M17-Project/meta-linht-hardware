@@ -54,6 +54,10 @@ SRC_URI += "file://0010-mcm-imx93-LinHT-no-Ethernet-in-U-Boot.patch"
 SRC_URI += "file://boottime.cfg"
 SRC_URI += "file://0011-mcm-imx93-LinHT-splash-wake-the-panel-early.patch"
 
+# eMMC with 1.8 V signalling (HS200/HS400 as in Linux): CompuLab's
+# no-1-8-v kept U-Boot at 52 MHz, the kernel loaded in 844 ms
+SRC_URI += "file://0012-mcm-imx93-LinHT-eMMC-with-1.8-V-signalling-in-U-Boot.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
