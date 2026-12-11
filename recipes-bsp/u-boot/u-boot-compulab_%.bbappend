@@ -54,6 +54,10 @@ SRC_URI += "file://0010-mcm-imx93-LinHT-no-Ethernet-in-U-Boot.patch"
 SRC_URI += "file://boottime.cfg"
 SRC_URI += "file://0011-mcm-imx93-LinHT-splash-wake-the-panel-early.patch"
 
+# The instruction cache on before the relocation: board_init_f ran
+# uncached from DDR (initf_dm 241 ms, serial_init 205 ms)
+SRC_URI += "file://0013-imx9-LinHT-instruction-cache-on-before-the-relocation.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
