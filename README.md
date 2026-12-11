@@ -181,6 +181,9 @@ The codec MCLK is described as a 12 MHz `fixed-clock` node. 12 MHz is in the TLV
 ### Disabled CompuLab defaults
 - **USDHC3**, **LPSPI1**, **LPUART5** and **LPI2C6** are disabled because their pins are reused by LinHT peripherals
 
+### Memory shared with the M33
+- **m33-shm** reserves 8 MiB of DDR at `0xa4220000` with `no-map` and `compatible = "linht,m33-shm"`, for M33 firmware that exchanges more data with the A55 than the RPMsg buffers of the CompuLab device tree hold. It starts where `ele-reserved` ends, the last of the reserved regions of `mcm-imx93.dtsi`, and the kernel never maps or allocates it. A driver on the A55 finds the region by its compatible string, so a firmware needs no address of its own in Linux. The receiver of FART, a packet radio for LinHT that will be published later, runs on the M33 and keeps its sample rings and status there.
+
 ### Run modes
 - **imx93-lpm** is enabled with `soc-supply = <&buck1>` and `ld-mode-enabled`. The i.MX93 BSP has no cpufreq OPP table for the A55, so the A55 clock, VDD_SOC and the DDR rate change together with the run mode, written to `/sys/devices/platform/imx93-lpm/mode`: 0 = overdrive (1.7 GHz, 3733 MT/s), 1 = nominal (1866 MT/s), 2 = low drive (1866 MT/s), 3 = low drive with 625 MT/s. The kernel boots in mode 0. The driver probes only with the three-setpoint DDR timing of the U-Boot section and with the PMIC driver.
 - Tested at room temperature on three Rev C units: 30 min in mode 1, 20 min in mode 3 and 700 mode changes with memtester, no errors. USB input power from mode 0 to mode 3 dropped 12 to 14 %. If memory errors or unexplained resets show up in the field, revert the U-Boot patch 0003 and the `&lpm` node and report it.
