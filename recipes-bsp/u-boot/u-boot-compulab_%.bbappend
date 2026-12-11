@@ -48,6 +48,12 @@ SRC_URI += "file://0009-LinHT-boot-time-analysis-init-steps-and-file-reads-in-bo
 # No Ethernet on the LinHT: its init took 146 ms of every boot
 SRC_URI += "file://0010-mcm-imx93-LinHT-no-Ethernet-in-U-Boot.patch"
 
+# Boot time: no CPU and board information on the console (print_cpuinfo
+# waited 151 ms for the temperature sensor), and the panel's 120 ms after
+# Sleep Out pass while U-Boot does other things (0011)
+SRC_URI += "file://boottime.cfg"
+SRC_URI += "file://0011-mcm-imx93-LinHT-splash-wake-the-panel-early.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128

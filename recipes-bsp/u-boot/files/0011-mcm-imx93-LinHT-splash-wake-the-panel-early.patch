@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Fri, 11 Dec 2026 14:36:22 +0200
+Subject: [PATCH] mcm-imx93: LinHT splash: wake the panel early
+
+Send Sleep Out at the probe, right after the driver model is up
+(EVT_DM_POST_INIT_R), and draw at EVT_LAST_STAGE_INIT as before. The
+panel's 120 ms after Sleep Out then pass while U-Boot sets up the
+environment and the rest, instead of in a delay. The picture appears at
+the same time as before. A failed wake-up at the probe is retried by
+the drawing.
+
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ board/compulab/mcm-imx93/linht_splash.c | 83 ++++++++++++++++++-------
+ 1 file changed, 62 insertions(+), 21 deletions(-)
+
+diff --git a/board/compulab/mcm-imx93/linht_splash.c b/board/compulab/mcm-imx93/linht_splash.c
+index 5ef9eb0321..b2fa628aab 100644
+--- a/board/compulab/mcm-imx93/linht_splash.c
++++ b/board/compulab/mcm-imx93/linht_splash.c
+@@ -134,6 +134,8 @@ struct linht_splash_priv {
+ 	unsigned int tpm_channel;
+ 	u32 tpm_period_ns;
+ 	struct clk tpm_clk;
++	bool awake;		/* Sleep Out sent at awake_us */
++	ulong awake_us;
+ };
+ 
+ /*
+@@ -265,6 +267,32 @@ static void linht_text(u8 *img, int x, int y, const char *s, u16 color)
+ 	}
+ }
+ 
++/*
++ * Sleep Out, the first command: the panel needs 120 ms after it. Sent at
++ * the probe, right after the driver model is up, so that the wait passes
++ * while U-Boot does other things until the picture is drawn.
++ */
++static int linht_splash_wake(struct udevice *dev)
++{
++	struct linht_splash_priv *priv = dev_get_priv(dev);
++	int ret;
++
++	/*
++	 * The panel runs from +3V3, which the PMU enables after the SoM
++	 * supply. Give it time to come up and finish its power-on reset.
++	 */
++	bootstage_mark_name(BOOTSTAGE_ID_USER + 1, "linht_splash_wait");
++	while (timer_get_boot_us() / 1000 < CONFIG_LINHT_SPLASH_MIN_BOOT_MS)
++		mdelay(10);
++	ret = st7735r_write(dev, MIPI_DCS_EXIT_SLEEP_MODE, NULL, 0);
++	if (ret)
++		return ret;
++	priv->awake_us = timer_get_boot_us();
++	priv->awake = true;
++	bootstage_mark_name(BOOTSTAGE_ID_USER + 2, "linht_splash_awake");
++	return 0;
++}
++
+ static int linht_splash_draw(struct udevice *dev)
+ {
+ 	struct linht_splash_priv *priv = dev_get_priv(dev);
+@@ -285,19 +313,14 @@ static int linht_splash_draw(struct udevice *dev)
+ 		}
+ 	}
+ 
+-	/*
+-	 * The panel runs from +3V3, which the PMU enables after the SoM
+-	 * supply. Give it time to come up and finish its power-on reset.
+-	 */
+-	bootstage_mark_name(BOOTSTAGE_ID_USER + 1, "linht_splash_wait");
+-	while (timer_get_boot_us() / 1000 < CONFIG_LINHT_SPLASH_MIN_BOOT_MS)
+-		mdelay(10);
+-	bootstage_mark_name(BOOTSTAGE_ID_USER + 2, "linht_splash_panel");
+-
+-	ret = st7735r_write(dev, MIPI_DCS_EXIT_SLEEP_MODE, NULL, 0);
+-	if (ret)
+-		goto out;
+-	mdelay(ST7735R_SLEEP_OUT_MS);
++	/* woken at the probe, early: the rest of the 120 ms, if any */
++	if (!priv->awake) {
++		ret = linht_splash_wake(dev);
++		if (ret)
++			goto out;
++	}
++	while (timer_get_boot_us() - priv->awake_us < ST7735R_SLEEP_OUT_MS * 1000)
++		udelay(1000);
+ 
+ 	for (i = 0; i < ARRAY_SIZE(st7735r_init); i++) {
+ 		ret = st7735r_write(dev, st7735r_init[i].cmd,
+@@ -358,14 +381,15 @@ static int linht_splash_probe(struct udevice *dev)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = dm_spi_claim_bus(dev);
+-	if (ret)
+-		return ret;
+-
+-	ret = linht_splash_draw(dev);
+-	dm_spi_release_bus(dev);
+-
+-	return ret;
++	/*
++	 * The wake-up only, the picture at the last init stage. A failed
++	 * wake-up is not a failed probe: the drawing tries it again.
++	 */
++	if (dm_spi_claim_bus(dev) == 0) {
++		linht_splash_wake(dev);
++		dm_spi_release_bus(dev);
++	}
++	return 0;
+ }
+ 
+ static const struct udevice_id linht_splash_ids[] = {
+@@ -400,6 +424,16 @@ static void linht_splash_tell_linux(void)
+ 	env_set("boot_opt", buf);
+ }
+ 
++/* right after the driver model: the probe, which wakes the panel */
++static int linht_splash_early(void)
++{
++	struct udevice *dev;
++
++	uclass_get_device_by_driver(UCLASS_NOP, DM_DRIVER_GET(linht_splash), &dev);
++	return 0; /* never stop the boot because of the splash */
++}
++EVENT_SPY_SIMPLE(EVT_DM_POST_INIT_R, linht_splash_early);
++
+ static int linht_splash_show(void)
+ {
+ 	struct udevice *dev;
+@@ -407,6 +441,13 @@ static int linht_splash_show(void)
+ 
+ 	ret = uclass_get_device_by_driver(UCLASS_NOP,
+ 					  DM_DRIVER_GET(linht_splash), &dev);
++	if (!ret) {
++		ret = dm_spi_claim_bus(dev);
++		if (!ret) {
++			ret = linht_splash_draw(dev);
++			dm_spi_release_bus(dev);
++		}
++	}
+ 	if (ret)
+ 		log_warning("LinHT splash: display not available (%d)\n", ret);
+ 	else
