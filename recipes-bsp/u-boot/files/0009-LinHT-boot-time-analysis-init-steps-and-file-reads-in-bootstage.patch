@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Fri, 11 Dec 2026 14:02:08 +0200
+Subject: [PATCH] LinHT boot time analysis: init steps and file reads in
+ bootstage
+
+With CONFIG_BOOTSTAGE: each init step of board_init_f and board_init_r
+that takes 5 ms or more gets a bootstage record "fNN TTms" / "rNN TTms"
+(NN its index in the init sequence), each fs_read() one "rd NAME SIZEk
+TTms". bootstage_get_size() leaves room for the names recorded after
+reserve_bootstage(). A diagnostic, to be dropped when the boot time work
+is done.
+
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ common/bootstage.c |  6 +++++-
+ fs/fs.c            | 19 +++++++++++++++++++
+ lib/initcall.c     | 35 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 59 insertions(+), 1 deletion(-)
+
+diff --git a/common/bootstage.c b/common/bootstage.c
+index 0e6d80718f..1ac7e2e1bd 100644
+--- a/common/bootstage.c
++++ b/common/bootstage.c
+@@ -523,7 +523,11 @@ int bootstage_get_size(void)
+ 	int size;
+ 	int i;
+ 
+-	size = sizeof(struct bootstage_data);
++	/*
++	 * LinHT: room for the names of the init steps recorded after this
++	 * reservation, before the relocation (lib/initcall.c)
++	 */
++	size = sizeof(struct bootstage_data) + 24 * 16;
+ 	for (rec = data->record, i = 0; i < data->rec_count;
+ 	     i++, rec++)
+ 		size += strlen(rec->name) + 1;
+diff --git a/fs/fs.c b/fs/fs.c
+index acf465bdd8..186be98b08 100644
+--- a/fs/fs.c
++++ b/fs/fs.c
+@@ -5,6 +5,7 @@
+ 
+ #define LOG_CATEGORY LOGC_CORE
+ 
++#include <bootstage.h>
+ #include <command.h>
+ #include <config.h>
+ #include <display_options.h>
+@@ -595,7 +596,25 @@ static int _fs_read(const char *filename, ulong addr, loff_t offset, loff_t len,
+ int fs_read(const char *filename, ulong addr, loff_t offset, loff_t len,
+ 	    loff_t *actread)
+ {
++#ifdef CONFIG_BOOTSTAGE
++	/* LinHT boot time analysis: each file read as "rd NAME SIZEk TTms" */
++	static char names[8][32];
++	static int n;
++	ulong t0 = timer_get_boot_us();
++	const char *base = strrchr(filename, '/');
++	int ret = _fs_read(filename, addr, offset, len, 0, actread);
++
++	if (n < 8) {
++		snprintf(names[n], sizeof(names[n]), "rd %.12s %lluk %lums",
++			 base ? base + 1 : filename,
++			 (unsigned long long)(actread ? *actread : 0) / 1024,
++			 (timer_get_boot_us() - t0) / 1000);
++		bootstage_mark_name(BOOTSTAGE_ID_ALLOC, names[n++]);
++	}
++	return ret;
++#else
+ 	return _fs_read(filename, addr, offset, len, 0, actread);
++#endif
+ }
+ 
+ int fs_write(const char *filename, ulong addr, loff_t offset, loff_t len,
+diff --git a/lib/initcall.c b/lib/initcall.c
+index ce317af213..a5add4e409 100644
+--- a/lib/initcall.c
++++ b/lib/initcall.c
+@@ -4,7 +4,9 @@
+  */
+ 
+ #include <efi.h>
++#include <bootstage.h>
+ #include <initcall.h>
++#include <time.h>
+ #include <log.h>
+ #include <relocate.h>
+ #include <asm/global_data.h>
+@@ -47,6 +49,30 @@ static int initcall_is_event(init_fnc_t func)
+  *
+  * To find a symbol, use grep on u-boot.map
+  */
++#if defined(CONFIG_BOOTSTAGE) && !defined(CONFIG_SPL_BUILD)
++/*
++ * LinHT boot time analysis: an init step of 5 ms or more is recorded as
++ * "fNN TTms" (board_init_f, before relocation) or "rNN TTms" (board_init_r),
++ * NN its index in the init sequence. In .data: there is no BSS before the
++ * relocation.
++ */
++#define LINHT_INIT_N 24
++static char linht_init_name[LINHT_INIT_N][16] __section(".data");
++static int linht_init_n __section(".data");
++
++static void linht_init_time(const init_fnc_t *seq, const init_fnc_t *ptr, ulong reloc_ofs,
++			    ulong us)
++{
++	char *nm;
++
++	if (us < 5000 || linht_init_n >= LINHT_INIT_N)
++		return;
++	nm = linht_init_name[linht_init_n++];
++	snprintf(nm, 16, "%c%02d %lums", reloc_ofs ? 'r' : 'f', (int)(ptr - seq), us / 1000);
++	bootstage_mark_name(BOOTSTAGE_ID_ALLOC, nm);
++}
++#endif
++
+ int initcall_run_list(const init_fnc_t init_sequence[])
+ {
+ 	ulong reloc_ofs = calc_reloc_ofs();
+@@ -70,7 +96,16 @@ int initcall_run_list(const init_fnc_t init_sequence[])
+ 			debug("initcall: %p\n", (char *)func - reloc_ofs);
+ 		}
+ 
++#if defined(CONFIG_BOOTSTAGE) && !defined(CONFIG_SPL_BUILD)
++		{
++			ulong t0 = timer_get_boot_us();
++
++			ret = type ? event_notify_null(type) : func();
++			linht_init_time(init_sequence, ptr, reloc_ofs, timer_get_boot_us() - t0);
++		}
++#else
+ 		ret = type ? event_notify_null(type) : func();
++#endif
+ 	}
+ 
+ 	if (ret) {

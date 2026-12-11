@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Fri, 11 Dec 2026 14:02:09 +0200
+Subject: [PATCH] mcm-imx93: LinHT: no Ethernet in U-Boot
+
+The LinHT has no Ethernet, Linux does not use EQOS or FEC either. Their
+initialization took 146 ms of every boot (bootstage, eth_common_init to
+eth_initialize).
+
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ arch/arm/dts/mcm-imx93-u-boot.dtsi | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm/dts/mcm-imx93-u-boot.dtsi b/arch/arm/dts/mcm-imx93-u-boot.dtsi
+index 2a08c5dde5..bfabe7351d 100644
+--- a/arch/arm/dts/mcm-imx93-u-boot.dtsi
++++ b/arch/arm/dts/mcm-imx93-u-boot.dtsi
+@@ -48,3 +48,15 @@
+ 		pwms = <&tpm3 3 50000 0>;
+ 	};
+ };
++
++/*
++ * LinHT: no Ethernet (Linux does not use it either). Their probe and PHY
++ * reset took 146 ms of every boot.
++ */
++&eqos {
++	status = "disabled";
++};
++
++&fec {
++	status = "disabled";
++};
