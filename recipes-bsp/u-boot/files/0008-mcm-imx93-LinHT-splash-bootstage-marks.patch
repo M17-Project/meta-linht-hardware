@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Fri, 11 Dec 2026 13:31:30 +0200
+Subject: [PATCH] mcm-imx93: LinHT splash: bootstage marks
+
+Mark when the splash starts to wait for the panel's supply, when it
+talks to the panel and when the picture is drawn, for the boot time
+analysis with CONFIG_BOOTSTAGE_FDT (/proc/device-tree/bootstage). The
+gap to bootm_start is then the kernel load.
+
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ board/compulab/mcm-imx93/linht_splash.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/board/compulab/mcm-imx93/linht_splash.c b/board/compulab/mcm-imx93/linht_splash.c
+index d7b6bd66d5..5ef9eb0321 100644
+--- a/board/compulab/mcm-imx93/linht_splash.c
++++ b/board/compulab/mcm-imx93/linht_splash.c
+@@ -289,8 +289,10 @@ static int linht_splash_draw(struct udevice *dev)
+ 	 * The panel runs from +3V3, which the PMU enables after the SoM
+ 	 * supply. Give it time to come up and finish its power-on reset.
+ 	 */
++	bootstage_mark_name(BOOTSTAGE_ID_USER + 1, "linht_splash_wait");
+ 	while (timer_get_boot_us() / 1000 < CONFIG_LINHT_SPLASH_MIN_BOOT_MS)
+ 		mdelay(10);
++	bootstage_mark_name(BOOTSTAGE_ID_USER + 2, "linht_splash_panel");
+ 
+ 	ret = st7735r_write(dev, MIPI_DCS_EXIT_SLEEP_MODE, NULL, 0);
+ 	if (ret)
+@@ -318,6 +320,7 @@ static int linht_splash_draw(struct udevice *dev)
+ 	if (ret)
+ 		return ret;
+ 
++	bootstage_mark_name(BOOTSTAGE_ID_USER + 3, "linht_splash_drawn");
+ 	/* Backlight on only once the image is in place, no white flash */
+ 	return linht_backlight_on(priv);
+ out:

@@ -37,6 +37,11 @@ SRC_URI += "file://0006-mcm-imx93-LinHT-splash-the-callsign-under-the-picture.pa
 # RAM only): Linux keeps the picture instead of a white reset (kernel 0004)
 SRC_URI += "file://0007-mcm-imx93-LinHT-splash-tell-Linux-to-keep-the-picture.patch"
 
+# Boot timing: bootstage records in the kernel device tree
+# (/proc/device-tree/bootstage), with marks of the splash (0008)
+SRC_URI += "file://bootstage.cfg"
+SRC_URI += "file://0008-mcm-imx93-LinHT-splash-bootstage-marks.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
