@@ -54,6 +54,10 @@ SRC_URI += "file://0010-mcm-imx93-LinHT-no-Ethernet-in-U-Boot.patch"
 SRC_URI += "file://boottime.cfg"
 SRC_URI += "file://0011-mcm-imx93-LinHT-splash-wake-the-panel-early.patch"
 
+# eMMC in HS400 enhanced strobe, as in Linux: the kernel loads in about
+# 110 ms instead of 720 ms. The pads need SION for it (ERR052021)
+SRC_URI += "file://0012-mcm-imx93-LinHT-eMMC-with-1.8-V-signalling-in-U-Boot.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128

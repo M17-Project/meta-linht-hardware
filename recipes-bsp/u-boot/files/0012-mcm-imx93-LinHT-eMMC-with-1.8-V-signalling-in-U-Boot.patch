@@ -1,35 +1,58 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
-Date: Fri, 11 Dec 2026 14:54:03 +0200
+Date: Tue, 15 Dec 2026 23:10:00 +0200
 Subject: [PATCH] mcm-imx93: LinHT: eMMC with 1.8 V signalling in U-Boot
 
 CompuLab's cl-imx93.dtsi sets no-1-8-v on usdhc1, which keeps U-Boot at
-the 52 MHz high speed mode: the 39 MB kernel loaded at 46 MB/s, 844 ms of
+the 52 MHz high speed mode: the 34 MB kernel loads at 45 MB/s, 720 ms of
 every boot. Linux runs the same eMMC at 1.8 V in HS400 enhanced strobe.
-Drop no-1-8-v and use Linux's tuning (step 2, start tap 1), so that
-U-Boot can use HS200/HS400 as well. SPL is built without them.
+
+Drop no-1-8-v. That alone does not boot: U-Boot selects HS400 enhanced
+strobe, but every read fails ("mmc fail to send stop cmd"), and HS200
+fails in its tuning. The command and data pads need the SION bit, erratum
+ERR052021, which Linux sets for the fast modes. With it the kernel loads
+in 101 to 123 ms (HS400 enhanced strobe, 263 to 320 MB/s), its CRC is
+right, and the radio boots.
+
+Tested on a LinHT Rev C, U-Boot started from RAM.
 
 Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
 ---
- arch/arm/dts/mcm-imx93-u-boot.dtsi | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ arch/arm/dts/mcm-imx93-u-boot.dtsi | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
 
 diff --git a/arch/arm/dts/mcm-imx93-u-boot.dtsi b/arch/arm/dts/mcm-imx93-u-boot.dtsi
-index bfabe7351d..5c9d9e07b0 100644
+index bfabe7351d..250c3f3382 100644
 --- a/arch/arm/dts/mcm-imx93-u-boot.dtsi
 +++ b/arch/arm/dts/mcm-imx93-u-boot.dtsi
-@@ -60,3 +60,14 @@
+@@ -60,3 +60,30 @@
  &fec {
  	status = "disabled";
  };
 +
 +/*
-+ * LinHT: the eMMC with 1.8 V signalling, HS200/HS400 as Linux runs it
-+ * (HS400 enhanced strobe, the same tuning). CompuLab's cl-imx93.dtsi has
-+ * no-1-8-v, which kept U-Boot at 52 MHz: the 39 MB kernel took 844 ms.
++ * LinHT: the eMMC with 1.8 V signalling, in HS400 enhanced strobe as Linux
++ * runs it. CompuLab's cl-imx93.dtsi has no-1-8-v, which kept U-Boot at
++ * 52 MHz: the kernel took 720 ms, now about 110 ms. The command and data
++ * pads need SION (0x40000000, erratum ERR052021), without it the fast modes
++ * are selected but no data comes in. Linux sets it too.
 + */
 +&usdhc1 {
 +	/delete-property/ no-1-8-v;
-+	fsl,tuning-step = <2>;
-+	fsl,tuning-start-tap = <1>;
++};
++
++&pinctrl_usdhc1 {
++	fsl,pins = <
++		MX93_PAD_SD1_CLK__USDHC1_CLK		0x15fe
++		MX93_PAD_SD1_CMD__USDHC1_CMD		0x400013fe
++		MX93_PAD_SD1_DATA0__USDHC1_DATA0	0x400013fe
++		MX93_PAD_SD1_DATA1__USDHC1_DATA1	0x400013fe
++		MX93_PAD_SD1_DATA2__USDHC1_DATA2	0x400013fe
++		MX93_PAD_SD1_DATA3__USDHC1_DATA3	0x400013fe
++		MX93_PAD_SD1_DATA4__USDHC1_DATA4	0x400013fe
++		MX93_PAD_SD1_DATA5__USDHC1_DATA5	0x400013fe
++		MX93_PAD_SD1_DATA6__USDHC1_DATA6	0x400013fe
++		MX93_PAD_SD1_DATA7__USDHC1_DATA7	0x400013fe
++		MX93_PAD_SD1_STROBE__USDHC1_STROBE	0x15fe
++	>;
 +};
