@@ -41,9 +41,6 @@ SRC_URI += "file://0007-mcm-imx93-LinHT-splash-tell-Linux-to-keep-the-picture.pa
 # (/proc/device-tree/bootstage), with marks of the splash (0008)
 SRC_URI += "file://bootstage.cfg"
 SRC_URI += "file://0008-mcm-imx93-LinHT-splash-bootstage-marks.patch"
-# TEMPORARY, boot time analysis: each init step, probe and load of 5 ms or
-# more as a bootstage record. Drop it when the boot time work is done.
-SRC_URI += "file://0009-LinHT-boot-time-analysis-init-steps-and-file-reads-in-bootstage.patch"
 
 # No Ethernet on the LinHT: its init took 146 ms of every boot
 SRC_URI += "file://0010-mcm-imx93-LinHT-no-Ethernet-in-U-Boot.patch"
