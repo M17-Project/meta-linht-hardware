@@ -1,0 +1,218 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Tue, 15 Dec 2026 23:40:00 +0200
+Subject: [PATCH] imx9: LinHT: MMU and caches on before the relocation
+
+U-Boot proper ran with the MMU and the data cache off until it had moved
+itself to the top of the DRAM. Binding the devices (initf_dm, 241 ms) and
+probing the console with its clocks (serial_init, 205 ms) made
+board_init_f 482 ms long.
+
+Switch them on in arch_cpu_init() with a small map: the boot ROM (its API
+gives the boot device), OCRAM, the peripherals and the first 256 MB of the
+DRAM, below the secure memory at 0x96000000. arm_reserve_mmu(), the first
+step that prepares the top of the DRAM, switches them off again, so the
+relocation and all after it stay as they were. Switching off is in
+assembly and does not use the stack. board_init_f takes 46 ms now.
+
+The ELE writes its info into the DRAM at that time: give it a cache line
+aligned buffer, flushed before and invalidated after.
+
+SPL keeps its caches as they are.
+
+Tested on a LinHT Rev C, U-Boot started from RAM.
+
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+ arch/arm/mach-imx/imx9/native/Makefile      |   3 +
+ arch/arm/mach-imx/imx9/native/early_cache.S |  28 ++++++++
+ arch/arm/mach-imx/imx9/native/soc.c         | 100 +++++++++++++++++++++++++++-
+ 3 files changed, 128 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm/mach-imx/imx9/native/Makefile b/arch/arm/mach-imx/imx9/native/Makefile
+index 586c7f2422..6d4c1c4875 100644
+--- a/arch/arm/mach-imx/imx9/native/Makefile
++++ b/arch/arm/mach-imx/imx9/native/Makefile
+@@ -3,3 +3,6 @@
+ # Copyright 2022 NXP
+ 
+ obj-y += soc.o clock.o clock_root.o trdc.o
++ifndef CONFIG_SPL_BUILD
++obj-y += early_cache.o
++endif
+diff --git a/arch/arm/mach-imx/imx9/native/early_cache.S b/arch/arm/mach-imx/imx9/native/early_cache.S
+new file mode 100644
+index 0000000000..0ce96f2bb0
+--- /dev/null
++++ b/arch/arm/mach-imx/imx9/native/early_cache.S
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * void imx9_early_dcache_off(void): MMU and caches off again at EL2, before
++ * U-Boot relocates itself.
++ *
++ * In assembly and without the stack: the first flush leaves no dirty line,
++ * nothing is stored until the cache is off, so the second one cannot write
++ * an old line over the stack. x16 is not used by __asm_flush_dcache_all.
++ */
++#include <asm/macro.h>
++#include <linux/linkage.h>
++
++ENTRY(imx9_early_dcache_off)
++	mov	x16, lr
++	bl	__asm_flush_dcache_all
++	mrs	x0, sctlr_el2
++	mov	x1, #0x1005		/* CR_I | CR_C | CR_M */
++	bic	x0, x0, x1
++	msr	sctlr_el2, x0
++	isb
++	bl	__asm_flush_dcache_all
++	tlbi	alle2
++	ic	iallu
++	dsb	sy
++	isb
++	mov	lr, x16
++	ret
++ENDPROC(imx9_early_dcache_off)
+diff --git a/arch/arm/mach-imx/imx9/native/soc.c b/arch/arm/mach-imx/imx9/native/soc.c
+index dd47ef3d9a..b9bad9599e 100644
+--- a/arch/arm/mach-imx/imx9/native/soc.c
++++ b/arch/arm/mach-imx/imx9/native/soc.c
+@@ -9,6 +9,7 @@
+ #include <cpu_func.h>
+ #include <init.h>
+ #include <log.h>
++#include <memalign.h>
+ #include <asm/arch/imx-regs.h>
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+@@ -365,6 +366,88 @@ static struct mm_region imx93_mem_map[] = {
+ 
+ struct mm_region *mem_map = imx93_mem_map;
+ 
++#ifndef CONFIG_SPL_BUILD
++/*
++ * LinHT: MMU and caches on from arch_cpu_init() until the relocation.
++ * Binding the devices and probing the console took 450 ms with every access
++ * going to the DRAM. Only what runs then is mapped: U-Boot, its first stack
++ * and heap and these page tables are in the first 256 MB, below the secure
++ * memory (0x96000000). enable_caches() makes the full map after the
++ * relocation, as before.
++ */
++#define EARLY_DRAM_SIZE		0x10000000UL
++#define EARLY_PGTABLE_ADDR	(PHYS_SDRAM + 0x1000000UL)
++
++static struct mm_region imx93_early_mem_map[] = {
++	{
++		/* ROM, its API is asked for the boot device */
++		.virt = 0x0UL,
++		.phys = 0x0UL,
++		.size = 0x100000UL,
++		.attrs = PTE_BLOCK_MEMTYPE(MT_NORMAL) |
++			 PTE_BLOCK_OUTER_SHARE
++	}, {
++		/* OCRAM */
++		.virt = 0x20480000UL,
++		.phys = 0x20480000UL,
++		.size = 0xA0000UL,
++		.attrs = PTE_BLOCK_MEMTYPE(MT_NORMAL) |
++			 PTE_BLOCK_OUTER_SHARE
++	}, {
++		/* AIPS */
++		.virt = 0x40000000UL,
++		.phys = 0x40000000UL,
++		.size = 0x40000000UL,
++		.attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) |
++			 PTE_BLOCK_NON_SHARE |
++			 PTE_BLOCK_PXN | PTE_BLOCK_UXN
++	}, {
++		/* DRAM */
++		.virt = PHYS_SDRAM,
++		.phys = PHYS_SDRAM,
++		.size = EARLY_DRAM_SIZE,
++		.attrs = PTE_BLOCK_MEMTYPE(MT_NORMAL) |
++			 PTE_BLOCK_OUTER_SHARE
++	}, {
++		/* List terminator */
++		0,
++	}
++};
++
++void imx9_early_dcache_off(void); /* early_cache.S */
++
++static void early_caches_on(void)
++{
++	if (current_el() != 2 || dcache_status())
++		return;
++
++	mem_map = imx93_early_mem_map;
++	gd->arch.tlb_addr = EARLY_PGTABLE_ADDR;
++	gd->arch.tlb_size = PGTABLE_SIZE;
++	gd->arch.tlb_fillptr = 0;
++	icache_enable();
++	dcache_enable();
++}
++
++/* The first reserve_*() step: what follows writes to the top of the DRAM */
++int arm_reserve_mmu(void)
++{
++	if (mem_map == imx93_early_mem_map) {
++		imx9_early_dcache_off();
++		mem_map = imx93_mem_map;
++		gd->arch.tlb_fillptr = 0; /* new page tables after the relocation */
++	}
++
++	/* as the default one in arch/arm/lib/cache.c */
++	gd->arch.tlb_size = PGTABLE_SIZE;
++	gd->relocaddr -= gd->arch.tlb_size;
++	gd->relocaddr &= ~(0x10000 - 1);
++	gd->arch.tlb_addr = gd->relocaddr;
++
++	return 0;
++}
++#endif
++
+ static unsigned int imx9_find_dram_entry_in_mem_map(void)
+ {
+ 	int i;
+@@ -994,6 +1077,10 @@ int arch_cpu_init(void)
+ 		save_reset_cause();
+ 	}
+ 
++#ifndef CONFIG_SPL_BUILD
++	early_caches_on();
++#endif
++
+ 	return 0;
+ }
+ 
+@@ -1002,7 +1089,9 @@ int imx9_probe_mu(void)
+ 	struct udevice *devp;
+ 	int node, ret;
+ 	u32 res;
+-	struct ele_get_info_data info;
++	ALLOC_CACHE_ALIGN_BUFFER(struct ele_get_info_data, info, 1);
++	ulong start = (ulong)info;
++	ulong end = start + ALIGN(sizeof(*info), ARCH_DMA_MINALIGN);
+ 
+ 	node = fdt_node_offset_by_compatible(gd->fdt_blob, -1, "fsl,imx93-mu-s4");
+ 
+@@ -1013,11 +1102,16 @@ int imx9_probe_mu(void)
+ 	if (gd->flags & GD_FLG_RELOC)
+ 		return 0;
+ 
+-	ret = ele_get_info(&info, &res);
++	/* the ELE writes it into the DRAM, with the early caches on */
++	if (!IS_ENABLED(CONFIG_SPL_BUILD))
++		flush_dcache_range(start, end);
++	ret = ele_get_info(info, &res);
+ 	if (ret)
+ 		return ret;
++	if (!IS_ENABLED(CONFIG_SPL_BUILD))
++		invalidate_dcache_range(start, end);
+ 
+-	set_cpu_info(&info);
++	set_cpu_info(info);
+ 
+ 	return 0;
+ }

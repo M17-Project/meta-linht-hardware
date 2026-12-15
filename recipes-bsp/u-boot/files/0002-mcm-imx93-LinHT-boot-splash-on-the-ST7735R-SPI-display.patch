@@ -100,9 +100,9 @@ index 9fef2a37..6c8d638a 100644
 +config LINHT_SPLASH_MIN_BOOT_MS
 +	int "Earliest time after power-on to talk to the display (ms)"
 +	depends on LINHT_SPLASH
-+	default 1150
++	default 600
 +	help
-+	  The display runs from +3V3, which the LinHT PMU enables 1000 ms
++	  The display runs from +3V3, which the LinHT PMU enables 300 ms
 +	  after the SoM supply. The splash waits until this many
 +	  milliseconds after power-on before initializing the panel.
 +
