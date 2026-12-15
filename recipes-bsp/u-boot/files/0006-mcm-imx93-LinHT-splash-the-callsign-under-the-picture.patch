@@ -6,8 +6,9 @@ Subject: [PATCH] mcm-imx93: LinHT splash: the callsign under the picture
 Read the radio's callsign from the LinHT settings and draw it under the
 splash picture, centered at the bottom, in the font of linht-menu.
 
-The callsign is the first "src:" of /usr/share/linht/settings.yaml, read
-as linht-menu reads it (any indentation, quotes and a comment taken off),
+The callsign is "callsign:" of /usr/share/linht/settings.yaml (settings:),
+or the M17 "src:" in older files, read as linht-menu reads it (any
+indentation, quotes and a comment taken off),
 from partition 2 of the eMMC, else of the SD card, the order of bootlist.
 Only callsign characters are kept (letters, digits, / - .), at most 9 (an
 M17 callsign). The file is read while the driver waits for the panel's
@@ -22,8 +23,8 @@ Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
 ---
  .../compulab/mcm-imx93/linht_font6x12-OFL.txt |  99 +++++++++++++
  board/compulab/mcm-imx93/linht_font6x12.h     | 113 +++++++++++++++
- board/compulab/mcm-imx93/linht_splash.c       | 137 +++++++++++++++++-
- 3 files changed, 345 insertions(+), 4 deletions(-)
+ board/compulab/mcm-imx93/linht_splash.c       | 138 +++++++++++++++++-
+ 3 files changed, 346 insertions(+), 4 deletions(-)
  create mode 100644 board/compulab/mcm-imx93/linht_font6x12-OFL.txt
  create mode 100644 board/compulab/mcm-imx93/linht_font6x12.h
 
@@ -261,9 +262,9 @@ index 514a1792f5..534f60e13b 100644
   * means that this code has set up the panel.
 + *
 + * The callsign of the radio goes under the picture, centered at the bottom,
-+ * in the font of linht-menu: the first "src:" of the LinHT settings on the
-+ * root file system (partition 2 of the eMMC, else of the SD card), as
-+ * linht-menu reads it.
++ * in the font of linht-menu: "callsign:" of the LinHT settings (or "src:" of
++ * older ones) on the root file system (partition 2 of the eMMC, else of the
++ * SD card), as linht-menu reads it.
 + * Without the file or a callsign the picture stays as it is.
   */
  
@@ -305,12 +306,12 @@ index 514a1792f5..534f60e13b 100644
  _Static_assert(sizeof(linht_splash_img) == LCD_WIDTH * LCD_HEIGHT * 2,
  	       "splash image must be 160x128 RGB565");
  
-@@ -156,11 +179,112 @@ static int st7735r_write(struct udevice *dev, u8 cmd, const u8 *data,
+@@ -156,11 +179,113 @@ static int st7735r_write(struct udevice *dev, u8 cmd, const u8 *data,
  	return dm_spi_xfer(dev, len * 8, data, NULL, SPI_XFER_ONCE);
  }
  
 +/*
-+ * The first "src:" of the settings, as linht-menu's yaml_first() reads it:
++ * The "callsign:" or "src:" of the settings, the first one with a value:
 + * any indentation, the value up to a comment, quotes taken off. Only the
 + * characters of a callsign are kept.
 + */
@@ -325,8 +326,8 @@ index 514a1792f5..534f60e13b 100644
 +
 +		while (*k == ' ')
 +			k++;
-+		if (!strncmp(k, "src:", 4)) {
-+			const char *v = k + 4;
++		if (!strncmp(k, "callsign:", 9) || !strncmp(k, "src:", 4)) {
++			const char *v = strchr(k, ':') + 1;
 +
 +			while (*v == ' ' || *v == '"' || *v == '\'')
 +				v++;
@@ -334,7 +335,8 @@ index 514a1792f5..534f60e13b 100644
 +						      *v == '-' || *v == '.'))
 +				call[n++] = *v++;
 +			call[n] = '\0';
-+			return;
++			if (n)
++				return;
 +		}
 +		l = strchr(l, '\n');
 +		if (l)
@@ -418,7 +420,7 @@ index 514a1792f5..534f60e13b 100644
  	/*
  	 * The panel runs from +3V3, which the PMU enables after the SoM
  	 * supply. Give it time to come up and finish its power-on reset.
-@@ -170,18 +294,20 @@ static int linht_splash_draw(struct udevice *dev)
+@@ -170,18 +295,20 @@ static int linht_splash_draw(struct udevice *dev)
  
  	ret = st7735r_write(dev, MIPI_DCS_EXIT_SLEEP_MODE, NULL, 0);
  	if (ret)
@@ -443,7 +445,7 @@ index 514a1792f5..534f60e13b 100644
  	if (ret)
  		return ret;
  
-@@ -194,6 +320,9 @@ static int linht_splash_draw(struct udevice *dev)
+@@ -194,6 +321,9 @@ static int linht_splash_draw(struct udevice *dev)
  
  	/* Backlight on only once the image is in place, no white flash */
  	return linht_backlight_on(priv);

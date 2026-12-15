@@ -30,7 +30,7 @@ SRC_URI += "file://0004-spi-fsl_lpspi-write-TCR-once-per-transfer.patch"
 SRC_URI += "file://0005-compulab-imx93-spl-include-the-declaration-of-imx9_probe_mu.patch"
 
 # The callsign under the splash picture, centered at the bottom, in the
-# font of linht-menu: the first "src:" of /usr/share/linht/settings.yaml
+# font of linht-menu: settings: callsign of /usr/share/linht/settings.yaml
 SRC_URI += "file://0006-mcm-imx93-LinHT-splash-the-callsign-under-the-picture.patch"
 
 # After drawing, st7735r.bootloader_init=1 on the kernel command line (in
