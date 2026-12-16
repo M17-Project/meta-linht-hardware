@@ -27,11 +27,6 @@ SRC_URI += "file://0003-pwm-imx-tpm-take-over-a-PWM-that-the-bootloader-left-run
 # a soft reset that showed a white panel until psplash drew. Our own.
 SRC_URI += "file://0004-drm-tiny-st7735r-keep-the-bootloader-s-picture-at-the-first-enable.patch"
 
-# fsl_sai: the fsl,dma-maxburst property, used for the SX1255 in
-# sbc-mcm-imx93.dtsi: capture and playback together at 500 kS/s (FART
-# profiles 14 and 15). Our own.
-SRC_URI += "file://0005-ASoC-fsl_sai-add-the-fsl-dma-maxburst-property.patch"
-
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/

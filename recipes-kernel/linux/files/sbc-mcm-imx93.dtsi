@@ -182,13 +182,20 @@
 	#sound-dai-cells = <0>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_i2s0>;
-	/*
-	 * DMA burst of the receiver and the transmitter, in words (0005). With
-	 * the default of 8 the receiver loses a third of the samples at 500 kS/s
-	 * as soon as the transmitter runs too.
-	 */
-	fsl,dma-maxburst = <16 4>;
 	status = "okay";
+};
+
+/*
+ * eDMA1 moves the SX1255 samples of SAI1. Its clock is the root of the
+ * Cortex-M33, 24 MHz after a reset, where it moves about 650 kS/s for both
+ * directions together. 67 MHz (PFD1 / 2 / 6) is enough for 500 kS/s in each
+ * direction at the same time, also with the A55 under load. 133 MHz works
+ * too, but takes about 7 mA more from the battery.
+ */
+&edma1 {
+	assigned-clocks = <&clk IMX93_CLK_M33>;
+	assigned-clock-parents = <&clk IMX93_CLK_SYS_PLL_PFD1_DIV2>;
+	assigned-clock-rates = <66666667>;
 };
 
 // I2S1 - TLV320AIC3100
