@@ -182,6 +182,12 @@
 	#sound-dai-cells = <0>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_i2s0>;
+	/*
+	 * DMA burst of the receiver and the transmitter, in words (0005). With
+	 * the default of 8 the receiver loses a third of the samples at 500 kS/s
+	 * as soon as the transmitter runs too.
+	 */
+	fsl,dma-maxburst = <16 4>;
 	status = "okay";
 };
 
