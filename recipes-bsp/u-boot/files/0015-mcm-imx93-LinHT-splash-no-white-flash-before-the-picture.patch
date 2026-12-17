@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Thu, 17 Dec 2026 13:30:00 +0200
+Subject: [PATCH] mcm-imx93: LinHT splash: no white flash before the picture
+
+The backlight went on right after Display On, but the panel stays white
+for about 45 ms after that command, whatever its memory holds (a video at
+60 frames a second). Send Display On before the picture is written, while
+the backlight is off, and switch that on 60 ms later. Writing the picture
+takes most of this time, so the splash appears about 20 ms later than
+before.
+
+Tested on a LinHT Rev C, with the panel reset before each try: a flash
+each time with the old order, none with 45, 60 and 80 ms.
+
+Upstream-Status: Inappropriate [LinHT specific]
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+diff --git a/board/compulab/mcm-imx93/linht_splash.c b/board/compulab/mcm-imx93/linht_splash.c
+index 03649444f9..a1f12e8ddd 100644
+--- a/board/compulab/mcm-imx93/linht_splash.c
++++ b/board/compulab/mcm-imx93/linht_splash.c
+@@ -71,6 +71,7 @@
+ 
+ /* ST7735: wait 120 ms after reset or sleep out before the next command */
+ #define ST7735R_SLEEP_OUT_MS	120
++#define ST7735R_DISPLAY_ON_MS	60
+ 
+ /* TPM registers, as Linux's pwm-imx-tpm driver uses them */
+ #define TPM_SC			0x10
+@@ -300,6 +301,7 @@ static int linht_splash_draw(struct udevice *dev)
+ 	const u8 *img = linht_splash_img;
+ 	char call[LINHT_CALL_MAX + 1];
+ 	u8 *buf = NULL;
++	ulong on_us;
+ 	int i, ret;
+ 
+ 	/* while the panel's supply comes up: the picture with the callsign */
+@@ -330,6 +332,18 @@ static int linht_splash_draw(struct udevice *dev)
+ 			goto out;
+ 	}
+ 
++	/*
++	 * Display on before the picture, in the dark: the panel stays white
++	 * for about 45 ms after it, whatever its memory holds.
++	 */
++	ret = st7735r_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
++	if (ret)
++		goto out;
++	ret = st7735r_write(dev, MIPI_DCS_ENTER_NORMAL_MODE, NULL, 0);
++	if (ret)
++		goto out;
++	on_us = timer_get_boot_us();
++
+ 	ret = st7735r_write(dev, MIPI_DCS_WRITE_MEMORY_START, img,
+ 			    sizeof(linht_splash_img));
+ 	free(buf);
+@@ -337,15 +351,10 @@ static int linht_splash_draw(struct udevice *dev)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = st7735r_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
+-	if (ret)
+-		return ret;
+-	ret = st7735r_write(dev, MIPI_DCS_ENTER_NORMAL_MODE, NULL, 0);
+-	if (ret)
+-		return ret;
+-
+ 	bootstage_mark_name(BOOTSTAGE_ID_USER + 3, "linht_splash_drawn");
+-	/* Backlight on only once the image is in place, no white flash */
++	/* Backlight on only once the panel shows the image, no white flash */
++	while (timer_get_boot_us() - on_us < ST7735R_DISPLAY_ON_MS * 1000)
++		udelay(1000);
+ 	return linht_backlight_on(priv);
+ out:
+ 	free(buf);

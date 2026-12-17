@@ -59,6 +59,10 @@ SRC_URI += "file://0012-mcm-imx93-LinHT-eMMC-with-1.8-V-signalling-in-U-Boot.pat
 # board_init_f takes 46 ms instead of 482 ms
 SRC_URI += "file://0014-imx9-LinHT-MMU-and-caches-on-before-the-relocation.patch"
 
+# No white flash before the splash: the panel on in the dark, the backlight
+# 60 ms later
+SRC_URI += "file://0015-mcm-imx93-LinHT-splash-no-white-flash-before-the-picture.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
