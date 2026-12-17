@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OE3ANC <dev@oe3anc.at>
+Date: Thu, 17 Dec 2026 12:00:00 +0100
+Subject: [PATCH] spi: spi-fsl-lpspi: keep the DMA segments word aligned
+
+max_dma_len was (1 << 15) - 1, an odd number, and the maximum segment
+size of the eDMA is the same. The SPI core cuts a DMA buffer into
+segments of that size, so with 16-bit words the second segment starts at
+an odd address and the eDMA stops with "Source Address Error".
+
+On the LinHT this cut every frame of the 160x128 RGB565 display
+(40960 bytes) after 32767 bytes: only the upper 102 of the 128 lines
+arrived. Round the limit down to a multiple of 4, so that a segment
+always ends on a word boundary, for 16-bit and for 32-bit words.
+---
+ drivers/spi/spi-fsl-lpspi.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/spi/spi-fsl-lpspi.c b/drivers/spi/spi-fsl-lpspi.c
+--- a/drivers/spi/spi-fsl-lpspi.c
++++ b/drivers/spi/spi-fsl-lpspi.c
+@@ -30,8 +30,13 @@
+ 
+ #define FSL_LPSPI_RPM_TIMEOUT 50 /* 50ms */
+ 
+-/* The maximum bytes that edma can transfer once.*/
+-#define FSL_LPSPI_MAX_EDMA_BYTES  ((1 << 15) - 1)
++/*
++ * The maximum bytes that edma can transfer once. The SPI core cuts a DMA
++ * buffer into segments of at most this size, and with 16- or 32-bit words
++ * every segment has to start on a word boundary, or the eDMA stops with a
++ * source address error. So round the eDMA limit down to a multiple of 4.
++ */
++#define FSL_LPSPI_MAX_EDMA_BYTES  ALIGN_DOWN((1 << 15) - 1, 4)
+ 
+ /* i.MX7ULP LPSPI registers */
+ #define IMX7ULP_VERID	0x0
+-- 
+2.53.0
+

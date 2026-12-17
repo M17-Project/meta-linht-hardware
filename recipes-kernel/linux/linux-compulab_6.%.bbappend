@@ -27,6 +27,12 @@ SRC_URI += "file://0003-pwm-imx-tpm-take-over-a-PWM-that-the-bootloader-left-run
 # a soft reset that showed a white panel until psplash drew. Our own.
 SRC_URI += "file://0004-drm-tiny-st7735r-keep-the-bootloader-s-picture-at-the-first-enable.patch"
 
+# spi-fsl-lpspi: DMA segments that end on a word boundary. Without it the
+# eDMA stops in the second segment of a display frame ("Source Address
+# Error") and the lower part of the picture never arrives. Needed for the
+# DMA of LPSPI6 in sbc-mcm-imx93.dtsi. Our own, not upstream yet.
+SRC_URI += "file://0005-spi-spi-fsl-lpspi-keep-the-DMA-segments-word-aligned.patch"
+
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/

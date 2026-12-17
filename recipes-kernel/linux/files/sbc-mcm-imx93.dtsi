@@ -267,13 +267,27 @@
     pinctrl-0 = <&pinctrl_spi1>;
     pinctrl-1 = <&pinctrl_spi1>;
     cs-gpios = <&gpio2 0 GPIO_ACTIVE_LOW>;
-	dmas = <0>, <0>;
-	dma-names = "tx", "rx";
+    /*
+     * DMA as in the SoC tree (edma2 81/82). It needs kernel patch 0005:
+     * without it only the upper 102 of the 128 display lines arrive.
+     *
+     * 100 MHz from the system PLL: the driver needs at least twice the
+     * SPI clock, and the 24 MHz oscillator it has by default allows only
+     * 12 MHz. The driver divides by an integer, so 100/n MHz are possible.
+     */
+    assigned-clocks = <&clk IMX93_CLK_LPSPI6>;
+    assigned-clock-parents = <&clk IMX93_CLK_SYS_PLL_PFD0_DIV2>;
+    assigned-clock-rates = <100000000>;
 
     display@0 {
         compatible = "jianda,jd-t18003-t01", "sitronix,st7735r";
         reg = <0>;
-        spi-max-frequency = <8000000>;
+        /*
+         * 100 MHz / 4. A full frame takes about 13 ms, at 8 MHz 41 ms.
+         * Not 100 / 3: the 13th harmonic of 33.3 MHz is 433.3 MHz, in the
+         * 70 cm band. Those of 25 MHz are at 425 and 450 MHz.
+         */
+        spi-max-frequency = <25000000>;
         dc-gpios = <&gpio2 19 GPIO_ACTIVE_HIGH>;
         reset-gpios = <&gpio4 0 GPIO_ACTIVE_LOW>;
         rotation = <270>;
