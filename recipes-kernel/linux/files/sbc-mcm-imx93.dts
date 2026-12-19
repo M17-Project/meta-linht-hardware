@@ -38,3 +38,12 @@
 		};
 	};
 };
+
+/*
+ * The frequency of the AB1805's crystal, the driver corrects the chip by it.
+ * With the 32772300 of mcm-imx93.dtsi the clock gained about 3 s a day on two
+ * radios (2026-12-19, +32.7 ppm measured on one of them).
+ */
+&{/soc@0/bus@44000000/i2c@44340000/rtc@69} {
+	xt-frequency = <32773370>;
+};
