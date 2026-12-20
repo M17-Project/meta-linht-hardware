@@ -3,13 +3,17 @@
 # grows to the whole eMMC on the unit.
 #
 #   (raw)  imx-boot
-#   p1     boot  vfat  128M  kernel and device tree, the content of /boot
-#   p2     root  ext4  4G    the system. linht-update writes a new one over it
-#   p3     /home ext4  rest  not in the image: linht-data-partition makes it on
-#                            the unit, behind p2, or finds the one that is
-#                            there. So flashing this image again keeps /home.
+#   p1     boot   vfat  128M  the content of /boot, with boot.scr
+#                             (linht-boot-script), which starts slot A or B
+#   p2     root   ext4  4G    slot A, the system of this image
+#   p3     slot B ext4  4G    not in the image, as p4: linht-data-partition
+#   p4     /home  ext4  rest  makes them on the unit, behind p2, or finds the
+#                             ones that are there. So flashing this image
+#                             again keeps /home, and starts slot A again.
 #
-# Changing the size of p2 moves p3: every unit then starts with an empty /home.
+# linht-update writes a new system into the slot that is not running and
+# switches to it. Changing the size of p2 moves p3 and p4: every unit then
+# starts with an empty /home.
 part u-boot --source rawcopy --sourceparams="file=imx-boot" --ondisk mmcblk --no-table --align ${IMX_BOOT_SEEK}
 part /boot --source rootfs --rootfs-dir=${IMAGE_ROOTFS}/boot --ondisk mmcblk --label boot --active --align 8192 --uuid ${PARTUUID_BOOT} --fsuuid ${UUID_BOOT} --size 128M
 part / --source rootfs --ondisk mmcblk --fstype=ext4 --label root --align 8192 --uuid ${PARTUUID} --fsuuid ${UUID} --fixed-size 4G
