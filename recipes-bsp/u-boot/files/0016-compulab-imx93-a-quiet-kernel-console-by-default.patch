@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] compulab-imx93: a quiet kernel console by default
+
+The first-boot script of the LinHT image set root_opt to "rootwait rw
+quiet" in the stored environment and rebooted for it. As the default
+environment a newly flashed unit has it from the start, and the first
+boot needs neither the script nor the reboot.
+
+---
+ include/configs/compulab-imx93.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/include/configs/compulab-imx93.h
++++ b/include/configs/compulab-imx93.h
+@@ -146,7 +146,7 @@
+ 		"usb_root=/dev/sda2\0" \
+ 		"usb_dev=0\0" \
+ 		"boot_part=1\0" \
+-		"root_opt=rootwait rw\0" \
++		"root_opt=rootwait rw quiet\0" \
+ 		"emmc_ul=setenv iface mmc; setenv dev ${emmc_dev}; setenv part ${boot_part};" \
+ 		"setenv bootargs console=${console} root=${emmc_root} ${root_opt};\0" \
+ 		"sd_ul=setenv iface mmc; setenv dev ${sd_dev}; setenv part ${boot_part};" \

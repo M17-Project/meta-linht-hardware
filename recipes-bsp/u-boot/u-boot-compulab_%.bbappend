@@ -63,6 +63,10 @@ SRC_URI += "file://0014-imx9-LinHT-MMU-and-caches-on-before-the-relocation.patch
 # 60 ms later
 SRC_URI += "file://0015-mcm-imx93-LinHT-splash-no-white-flash-before-the-picture.patch"
 
+# root_opt with "quiet" in the default environment: the first-boot script
+# set it and rebooted for it, now there is no such script (0016)
+SRC_URI += "file://0016-compulab-imx93-a-quiet-kernel-console-by-default.patch"
+
 do_configure:prepend() {
     python3 ${WORKDIR}/png2rgb565.py ${WORKDIR}/linht-splash.png \
         ${S}/board/compulab/mcm-imx93/linht_splash_img.h 160 128
