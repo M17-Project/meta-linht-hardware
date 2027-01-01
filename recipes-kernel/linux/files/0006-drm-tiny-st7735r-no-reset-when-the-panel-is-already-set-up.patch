@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+Date: Fri, 1 Jan 2027 17:50:00 +0200
+Subject: [PATCH] drm/tiny: st7735r: no reset when the panel is already set up
+
+Every change between two programs that use the display (the menu, the
+FART field UI, the games) disables and enables the pipe, and each enable
+reset the panel and waited 0.9 s with the panel black before the new
+picture. The LinHT panel has no regulator and its reset line is not
+wired, so it keeps its setup while the pipe is off.
+
+Once the panel has been set up, later enables on a panel without a
+regulator skip the reset and the waits, send the setup commands again
+and flush the new picture, as the first enable after the bootloader
+already does (without the flush there). Measured on the LinHT: the
+release of the display by a program 0.99 s before, 0.03 s with this,
+the menu to the FART field UI 1.18 s before, 0.21 s with this.
+
+Upstream-Status: Inappropriate [LinHT specific]
+Signed-off-by: Wojciech Kaczmarski <w.kaczmarski@teletra.pl>
+---
+  drivers/gpu/drm/tiny/st7735r.c | 19 +++++++++++++++----
+  1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/st7735r.c b/drivers/gpu/drm/tiny/st7735r.c
+index e31c7ea94..6dc9069ac 100644
+--- a/drivers/gpu/drm/tiny/st7735r.c
++++ b/drivers/gpu/drm/tiny/st7735r.c
+@@ -54,6 +54,7 @@ struct st7735r_cfg {
+ struct st7735r_priv {
+ 	struct mipi_dbi_dev dbidev;	/* Must be first for .release() */
+ 	const struct st7735r_cfg *cfg;
++	bool panel_on;			/* set up once, not powered off since */
+ };
+ 
+ /*
+@@ -103,6 +104,13 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 						 dbidev);
+ 	struct mipi_dbi *dbi = &dbidev->dbi;
+ 	bool keep = bootloader_init;
++	/*
++	 * A panel without a regulator keeps its setup while the pipe is off:
++	 * every change between two programs that use the display disables and
++	 * enables it. Skip the reset and its waits then (0.9 s of a black
++	 * panel), as for the bootloader's picture, and flush the new one.
++	 */
++	bool again = priv->panel_on && !dbidev->regulator && !dbidev->io_regulator;
+ 	int ret, idx;
+ 	u8 addr_mode;
+ 
+@@ -112,8 +120,9 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 	DRM_DEBUG_KMS("\n");
+ 
+ 	bootloader_init = false; /* the first enable only */
+-	if (keep) {
+-		DRM_DEV_INFO(pipe->crtc.dev->dev, "keeping the bootloader's picture\n");
++	if (keep || again) {
++		if (keep)
++			DRM_DEV_INFO(pipe->crtc.dev->dev, "keeping the bootloader's picture\n");
+ 		ret = st7735r_poweron_keep(dbidev);
+ 		if (ret)
+ 			goto out_exit;
+@@ -169,10 +178,11 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 			 0x02, 0x10);
+ 	mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_ON);
+ 
+-	if (!keep)
++	if (!keep && !again)
+ 		msleep(100);
+ 
+ 	mipi_dbi_command(dbi, MIPI_DCS_ENTER_NORMAL_MODE);
++	priv->panel_on = true;
+ 
+ 	if (keep) {
+ 		/* the picture stays: no flush of the empty framebuffer */
+@@ -180,7 +190,8 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 		goto out_exit;
+ 	}
+ 
+-	msleep(20);
++	if (!again)
++		msleep(20);
+ 
+ 	mipi_dbi_enable_flush(dbidev, crtc_state, plane_state);
+ out_exit:

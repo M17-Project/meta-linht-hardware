@@ -33,6 +33,11 @@ SRC_URI += "file://0004-drm-tiny-st7735r-keep-the-bootloader-s-picture-at-the-fi
 # DMA of LPSPI6 in sbc-mcm-imx93.dtsi. Our own, not upstream yet.
 SRC_URI += "file://0005-spi-spi-fsl-lpspi-keep-the-DMA-segments-word-aligned.patch"
 
+# The panel keeps its setup while no program uses the display: no reset and
+# no 0.9 s of a black panel at each change between the menu, the FART field
+# UI and the games (needs 0004).
+SRC_URI += "file://0006-drm-tiny-st7735r-no-reset-when-the-panel-is-already-set-up.patch"
+
 do_configure:append() {
     cp ${WORKDIR}/sbc-mcm-imx93.dts ${S}/arch/${ARCH}/boot/dts/compulab/
     cp ${WORKDIR}/sbc-mcm-imx93.dtsi ${S}/arch/${ARCH}/boot/dts/compulab/
